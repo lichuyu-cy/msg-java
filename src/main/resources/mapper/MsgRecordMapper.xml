@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="cn.bitoffer.msgcenter.mapper.MsgRecordMapper">
+    <resultMap id="msgRecordMap" type="cn.bitoffer.msgcenter.model.MsgRecordModel">
+        <result column="id" property="id"/>
+        <result column="msg_id" property="msgId"/>
+        <result column="to" property="to"/>
+        <result column="subject" property="subject"/>
+        <result column="channel" property="channel"/>
+        <result column="source_id" property="sourceId"/>
+        <result column="template_id" property="templateId"/>
+        <result column="template_data" property="templateData"/>
+        <result column="status" property="status"/>
+        <result column="retry_count" property="retryCount"/>
+        <result column="trace_id" property="traceId"/>
+        <result column="batch_id" property="batchId"/>
+        <result column="notify_url" property="notifyUrl"/>
+        <result column="provider" property="provider"/>
+        <result column="receipt_info" property="receiptInfo"/>
+        <result column="create_time" property="createTime"/>
+        <result column="modify_time" property="modifyTime"/>
+    </resultMap>
+
+    <insert id="save" useGeneratedKeys="true" keyProperty="msgRecordModel.id">
+        insert into t_msg_record (`msg_id`, `to`, `subject`, `source_id`, `channel`, `template_id`, `template_data`, `status`, `retry_count`, `trace_id`, `batch_id`, `notify_url`, `provider`)
+        values (#{msgRecordModel.msgId}, #{msgRecordModel.to}, #{msgRecordModel.subject}, #{msgRecordModel.sourceId}, #{msgRecordModel.channel}, #{msgRecordModel.templateId}, #{msgRecordModel.templateData}, #{msgRecordModel.status}, #{msgRecordModel.retryCount}, #{msgRecordModel.traceId}, #{msgRecordModel.batchId}, #{msgRecordModel.notifyUrl}, #{msgRecordModel.provider})
+    </insert>
+
+    <insert id="insertIgnore">
+        insert ignore into t_msg_record (`msg_id`, `to`, `subject`, `source_id`, `channel`, `template_id`, `template_data`, `status`, `retry_count`, `trace_id`, `batch_id`, `notify_url`, `provider`)
+        values (#{msgRecordModel.msgId}, #{msgRecordModel.to}, #{msgRecordModel.subject}, #{msgRecordModel.sourceId}, #{msgRecordModel.channel}, #{msgRecordModel.templateId}, #{msgRecordModel.templateData}, #{msgRecordModel.status}, #{msgRecordModel.retryCount}, #{msgRecordModel.traceId}, #{msgRecordModel.batchId}, #{msgRecordModel.notifyUrl}, #{msgRecordModel.provider})
+    </insert>
+
+    <update id="setStatus">
+        update t_msg_record set status = #{status} where msg_id = #{msgId}
+    </update>
+
+    <update id="compareAndSetStatus">
+        update t_msg_record
+        set status = #{targetStatus}
+        where msg_id = #{msgId}
+          and status in
+        <foreach collection="expectedStatuses" item="st" open="(" separator="," close=")">
+            #{st}
+        </foreach>
+    </update>
+
+    <update id="compareAndSetStatusWithProvider">
+        update t_msg_record
+        set status = #{targetStatus},
+            provider = #{provider}
+        where msg_id = #{msgId}
+          and status in
+        <foreach collection="expectedStatuses" item="st" open="(" separator="," close=")">
+            #{st}
+        </foreach>
+    </update>
+
+    <update id="updateReceiptStatus">
+        update t_msg_record
+        set status = #{targetStatus},
+            provider = coalesce(#{provider}, provider),
+            receipt_info = #{receiptInfo}
+        where msg_id = #{msgId}
+    </update>
+
+    <update id="updateRetryCountAndStatus">
+        update t_msg_record
+        set retry_count = #{newCount},
+            status = #{targetStatus}
+        where msg_id = #{msgId}
+    </update>
+
+    <update id="incrementRetryCount">
+        update t_msg_record set retry_count = #{newCount} where msg_id = #{msgId}
+    </update>
+
+    <select id="getMsgById" resultMap="msgRecordMap">
+        select * from t_msg_record where msg_id = #{msgId}
+    </select>
+
+    <select id="searchRecords" resultMap="msgRecordMap">
+        select * from t_msg_record
+        <where>
+            <if test="msgId != null and msgId != ''">
+                and msg_id like concat('%', #{msgId}, '%')
+            </if>
+            <if test="traceId != null and traceId != ''">
+                and trace_id like concat('%', #{traceId}, '%')
+            </if>
+            <if test="batchId != null and batchId != ''">
+                and batch_id like concat('%', #{batchId}, '%')
+            </if>
+            <if test="channel != null">
+                and channel = #{channel}
+            </if>
+            <if test="status != null">
+                and status = #{status}
+            </if>
+        </where>
+        order by id desc
+        limit #{limit}
+    </select>
+
+    <select id="countGroupByStatus" resultType="map">
+        select status as status, count(*) as cnt from t_msg_record group by status
+    </select>
+
+    <select id="countGroupByChannelAndStatus" resultType="map">
+        select channel as channel, status as status, count(*) as cnt from t_msg_record group by channel, status
+    </select>
+</mapper>

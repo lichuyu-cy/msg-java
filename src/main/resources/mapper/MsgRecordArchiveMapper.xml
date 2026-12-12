@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="cn.bitoffer.msgcenter.mapper.MsgRecordArchiveMapper">
+
+    <insert id="copyExpiredToArchive">
+        insert ignore into t_msg_record_archive
+            (`msg_id`,`source_id`,`channel`,`subject`,`to`,`template_id`,`template_data`,`status`,`retry_count`,`trace_id`,`batch_id`,`notify_url`,`provider`,`receipt_info`,`origin_create_time`)
+        select
+            `msg_id`,`source_id`,`channel`,`subject`,`to`,`template_id`,`template_data`,`status`,`retry_count`,`trace_id`,`batch_id`,`notify_url`,`provider`,`receipt_info`,`create_time`
+        from t_msg_record
+        where status in (3, 4, 6, 7, 8)
+          and create_time <![CDATA[<=]]> date_sub(now(), interval #{retentionDays} day)
+        order by id asc
+        limit #{batchSize}
+    </insert>
+
+    <delete id="deleteArchivedFromHotTable">
+        delete r from t_msg_record r
+        inner join t_msg_record_archive a on r.msg_id = a.msg_id
+        where r.status in (3, 4, 6, 7, 8)
+          and r.create_time <![CDATA[<=]]> date_sub(now(), interval #{retentionDays} day)
+    </delete>
+
+    <delete id="purgeExpiredTimerRecords">
+        delete from t_msg_tmp_queue_timer
+        where status in (3, 4, 6)
+          and modify_time <![CDATA[<=]]> date_sub(now(), interval #{retentionDays} day)
+        limit #{batchSize}
+    </delete>
+
+    <select id="countArchived" resultType="long">
+        select count(*) from t_msg_record_archive
+    </select>
+</mapper>

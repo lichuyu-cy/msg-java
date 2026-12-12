@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="cn.bitoffer.msgcenter.mapper.DeadLetterMapper">
+    <resultMap id="deadLetterMap" type="cn.bitoffer.msgcenter.model.DeadLetterModel">
+        <result column="id" property="id"/>
+        <result column="msg_id" property="msgId"/>
+        <result column="source_id" property="sourceId"/>
+        <result column="channel" property="channel"/>
+        <result column="priority" property="priority"/>
+        <result column="req_json" property="reqJson"/>
+        <result column="retry_count" property="retryCount"/>
+        <result column="error_code" property="errorCode"/>
+        <result column="error_reason" property="errorReason"/>
+        <result column="status" property="status"/>
+        <result column="create_time" property="createTime"/>
+        <result column="modify_time" property="modifyTime"/>
+    </resultMap>
+
+    <insert id="upsert" useGeneratedKeys="true" keyProperty="model.id">
+        insert into t_msg_dead_letter
+            (`msg_id`, `source_id`, `channel`, `priority`, `req_json`, `retry_count`, `error_code`, `error_reason`, `status`)
+        values
+            (#{model.msgId}, #{model.sourceId}, #{model.channel}, #{model.priority}, #{model.reqJson}, #{model.retryCount}, #{model.errorCode}, #{model.errorReason}, #{model.status})
+        on duplicate key update
+            `retry_count` = values(`retry_count`),
+            `error_code` = values(`error_code`),
+            `error_reason` = values(`error_reason`),
+            `status` = values(`status`)
+    </insert>
+
+    <select id="getByMsgId" resultMap="deadLetterMap">
+        select * from t_msg_dead_letter where msg_id = #{msgId}
+    </select>
+
+    <select id="listByStatus" resultMap="deadLetterMap">
+        select * from t_msg_dead_letter where status = #{status} order by id desc limit #{limit}
+    </select>
+
+    <update id="updateStatus">
+        update t_msg_dead_letter
+        set status = #{targetStatus}
+        where msg_id = #{msgId} and status = #{expectedStatus}
+    </update>
+</mapper>

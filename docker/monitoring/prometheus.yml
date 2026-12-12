@@ -1,0 +1,11 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: 'msgcenter-cluster'
+    metrics_path: '/actuator/prometheus'
+    static_configs:
+      - targets: ['msg-app-1:8082', 'msg-app-2:8082']
+        labels:
+          service: 'bitstorm-svr-msgcenter'

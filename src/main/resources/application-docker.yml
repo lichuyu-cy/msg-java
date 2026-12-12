@@ -1,0 +1,74 @@
+server:
+  port: ${SERVER_PORT:8082}
+  shutdown: graceful
+  tomcat:
+    threads:
+      max: 200
+      min-spare: 32
+    accept-count: 1000
+    max-connections: 8192
+
+spring:
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${MYSQL_HOST:mysql}:${MYSQL_PORT:3306}/${MYSQL_DB:msgcenter}?serverTimezone=GMT%2B8&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true
+    username: ${MYSQL_USER:root}
+    password: ${MYSQL_PASSWORD:}
+    hikari:
+      maximum-pool-size: 64
+      minimum-idle: 16
+      connection-timeout: 10000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+  redis:
+    host: ${REDIS_HOST:redis}
+    port: ${REDIS_PORT:6379}
+    database: ${REDIS_DB:1}
+    timeout: 3000ms
+    lettuce:
+      pool:
+        max-active: 64
+        max-idle: 32
+        min-idle: 8
+        max-wait: 2000ms
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka:9092}
+    producer:
+      retries: 3
+      batch-size: 65536
+      buffer-memory: 67108864
+      acks: 1
+      compression-type: lz4
+      properties:
+        linger.ms: 5
+    consumer:
+      enable-auto-commit: false
+      auto-offset-reset: earliest
+      max-poll-records: 50
+      properties:
+        max.poll.interval.ms: 300000
+        session.timeout.ms: 30000
+
+mybatis:
+  configuration:
+    log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl
+
+logging:
+  level:
+    root: WARN
+    cn.bitoffer.msgcenter: ${APP_LOG_LEVEL:INFO}
+
+send-msg-conf:
+  mysql-as-mq: false
+  open-cache: true
+  max-retry-count: 5
+  retry-backoff-seconds: 5,15,30,60,120
+  channel-timeout-ms: 5000
+  self-base-url: ${SELF_BASE_URL:http://127.0.0.1:8082}
+  sentinel-slow-rt-ms: 1500
+  sentinel-slow-ratio-threshold: 0.5
+  sentinel-exception-ratio-threshold: 0.4
+  sentinel-min-request-amount: 10
+  sentinel-stat-interval-ms: 10000
+  sentinel-degrade-time-window-sec: 15
+  sentinel-channel-qps-limit: ${SENTINEL_QPS_LIMIT:50000}

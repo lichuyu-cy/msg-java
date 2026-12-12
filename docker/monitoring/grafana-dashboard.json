@@ -1,0 +1,40 @@
+{
+  "title": "通用消息推送系统 (msg-java) 生产监控看板",
+  "timezone": "Asia/Shanghai",
+  "refresh": "5s",
+  "panels": [
+    {
+      "id": 1,
+      "title": "各渠道消息接收速率 (QPS)",
+      "type": "timeseries",
+      "targets": [{ "expr": "sum by (channel) (rate(xmsg_send_received_total[1m]))" }]
+    },
+    {
+      "id": 2,
+      "title": "各渠道推送成功 vs 失败速率",
+      "type": "timeseries",
+      "targets": [
+        { "expr": "sum by (channel, provider) (rate(xmsg_push_success_total[1m]))" },
+        { "expr": "sum by (channel, reason) (rate(xmsg_push_fail_total[1m]))" }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Sentinel 熔断/限流拦截速率 & 死信新增",
+      "type": "timeseries",
+      "targets": [
+        { "expr": "sum by (channel, type) (rate(xmsg_sentinel_blocked_total[1m]))" },
+        { "expr": "sum by (channel) (rate(xmsg_dlq_total[5m]))" }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "优先级隔离线程池活跃度与队列深度",
+      "type": "timeseries",
+      "targets": [
+        { "expr": "xmsg_threadpool_active" },
+        { "expr": "xmsg_threadpool_queue_size" }
+      ]
+    }
+  ]
+}

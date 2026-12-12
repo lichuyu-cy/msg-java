@@ -1,0 +1,7 @@
+target/*
+!target/bitstorm-svr-msgcenter.jar
+.git
+.idea
+docs
+*.md
+wrkbench

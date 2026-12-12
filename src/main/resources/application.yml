@@ -1,0 +1,132 @@
+server:
+  port: ${SERVER_PORT:8082}
+  shutdown: graceful
+  servlet:
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force: true
+
+spring:
+  application:
+    name: @artifactId@
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:3306}/${MYSQL_DB:msgcenter}?serverTimezone=GMT%2B8&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${MYSQL_USER:root}
+    password: ${MYSQL_PASSWORD:}
+  redis:
+    host: ${REDIS_HOST:localhost}
+    port: ${REDIS_PORT:6379}
+    database: ${REDIS_DB:1}
+    timeout: 3000ms
+    lettuce:
+      pool:
+        max-active: 32
+        max-idle: 16
+        min-idle: 4
+        max-wait: 2000ms
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:9092}
+    producer:
+      retries: 3
+      batch-size: 16384
+      buffer-memory: 33554432
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: 1
+    consumer:
+      enable-auto-commit: false
+      auto-offset-reset: earliest
+      max-poll-records: 50
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      properties:
+        max.poll.interval.ms: 300000
+        session.timeout.ms: 30000
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
+  metrics:
+    tags:
+      application: msgcenter
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [traceId=%X{traceId:-NONE}] %logger{36} - %msg%n"
+
+mybatis:
+  mapper-locations: classpath:mapper/*.xml
+  configuration:
+    map-underscore-to-camel-case: false
+    log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl
+
+send-msg-conf:
+  mysql-as-mq: false
+  open-cache: true
+  max-retry-count: 5
+  retry-backoff-seconds: 5,15,30,60,120
+  channel-timeout-ms: 5000
+  # 可选外网出站 HTTP 代理（本地 Docker 遇宿主机 TUN 拦截外网 HTTPS 时配置，生产云环境留空直连）
+  outbound-http-proxy-host: ${OUTBOUND_HTTP_PROXY_HOST:}
+  outbound-http-proxy-port: ${OUTBOUND_HTTP_PROXY_PORT:0}
+  # 主邮箱 SMTP（由环境变量/.env注入，杜绝明文硬编码）
+  email-host: ${EMAIL_PRIMARY_HOST:smtp.qq.com}
+  email-port: ${EMAIL_PRIMARY_PORT:587}
+  email-account: ${EMAIL_PRIMARY_ACCOUNT:}
+  email-auth-code: ${EMAIL_PRIMARY_AUTH_CODE:}
+  # 备用邮箱 SMTP（主邮箱故障或熔断时自动容灾切换）
+  email-backup-host: ${EMAIL_BACKUP_HOST:smtp.qq.com}
+  email-backup-port: ${EMAIL_BACKUP_PORT:587}
+  email-backup-account: ${EMAIL_BACKUP_ACCOUNT:}
+  email-backup-auth-code: ${EMAIL_BACKUP_AUTH_CODE:}
+  # 飞书开放平台自定义机器人 Webhook 与签名 Secret
+  feishu-webhook-url: ${FEISHU_WEBHOOK_URL:}
+  feishu-webhook-secret: ${FEISHU_WEBHOOK_SECRET:}
+  # 真实告警飞书机器人 Webhook 与冷却时间（秒）
+  alert-feishu-webhook-url: ${ALERT_FEISHU_WEBHOOK_URL:${FEISHU_WEBHOOK_URL:}}
+  alert-feishu-webhook-secret: ${ALERT_FEISHU_WEBHOOK_SECRET:${FEISHU_WEBHOOK_SECRET:}}
+  alert-cooldown-seconds: 60
+  # 短信供应商配置：mock（本地仿真+自动回执） / real（阿里云主 + 腾讯云备）
+  sms-provider-mode: ${SMS_PROVIDER_MODE:mock}
+  aliyun-sms-access-key-id: ${ALIYUN_SMS_ACCESS_KEY_ID:}
+  aliyun-sms-access-key-secret: ${ALIYUN_SMS_ACCESS_KEY_SECRET:}
+  aliyun-sms-sign-name: ${ALIYUN_SMS_SIGN_NAME:消息中台}
+  tencent-sms-secret-id: ${TENCENT_SMS_SECRET_ID:}
+  tencent-sms-secret-key: ${TENCENT_SMS_SECRET_KEY:}
+  tencent-sms-sdk-app-id: ${TENCENT_SMS_SDK_APP_ID:}
+  tencent-sms-sign-name: ${TENCENT_SMS_SIGN_NAME:消息中台}
+  # 上游回调签名密钥与本机回执自回调基础地址
+  callback-sign-secret: ${CALLBACK_SIGN_SECRET:xmsg_callback_hmac_secret_2026}
+  self-base-url: ${SELF_BASE_URL:http://127.0.0.1:8082}
+  # 数据冷热归档保留天数（热表默认保留 30 天，支持在管理台触发按自定义天数立即归档）
+  archive-retention-days: 30
+  # Snowflake WorkerId Redis 租约与续期
+  snowflake-lease-ms: 90000
+  snowflake-renew-interval-ms: 30000
+  # Sentinel 渠道熔断与流控默认阈值
+  sentinel-slow-rt-ms: 1500
+  sentinel-slow-ratio-threshold: 0.5
+  sentinel-exception-ratio-threshold: 0.4
+  sentinel-min-request-amount: 5
+  sentinel-stat-interval-ms: 10000
+  sentinel-degrade-time-window-sec: 15
+  sentinel-channel-qps-limit: 200
+  # 智能告警诊断 Agent Webhook 推送配置
+  agent-webhook-url: ${AGENT_WEBHOOK_URL:http://127.0.0.1:8085/api/alerts/webhook}
+  alert-watchdog-enabled: ${ALERT_WATCHDOG_ENABLED:true}

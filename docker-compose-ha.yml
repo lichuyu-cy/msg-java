@@ -1,0 +1,175 @@
+# 生产级高可用（HA）与全栈监控（Prometheus + Grafana）Docker Compose 编排模板
+# 包含：MySQL 主从复制 + Redis 主从哨兵 + 3 节点 Kafka KRaft 高可用集群（副本因子=3）+ 双应用节点 + Prometheus + Grafana
+# 启动命令（外网或内网私有镜像库畅通时）：docker compose -f docker-compose-ha.yml --env-file .env up -d
+
+services:
+  # ==================== MySQL 主从高可用 ====================
+  mysql-master:
+    image: mysql:8.0
+    container_name: msg-ha-mysql-master
+    restart: unless-stopped
+    env_file: [.env]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_DATABASE: msgcenter
+    command:
+      - --server-id=1
+      - --log-bin=mysql-bin
+      - --binlog-format=ROW
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+      - --innodb-flush-log-at-trx-commit=1
+      - --sync-binlog=1
+    volumes:
+      - ./docker/mysql/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    networks: [msgcenter-ha-net]
+
+  mysql-slave:
+    image: mysql:8.0
+    container_name: msg-ha-mysql-slave
+    restart: unless-stopped
+    env_file: [.env]
+    depends_on: [mysql-master]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_PASSWORD}
+    command:
+      - --server-id=2
+      - --relay-log=relay-bin
+      - --read-only=ON
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+    networks: [msgcenter-ha-net]
+
+  # ==================== Redis 主从 + Sentinel 哨兵 ====================
+  redis-master:
+    image: redis:7-alpine
+    container_name: msg-ha-redis-master
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    networks: [msgcenter-ha-net]
+
+  redis-replica:
+    image: redis:7-alpine
+    container_name: msg-ha-redis-replica
+    depends_on: [redis-master]
+    command: ["redis-server", "--replicaof", "redis-master", "6379", "--appendonly", "yes"]
+    networks: [msgcenter-ha-net]
+
+  redis-sentinel-1:
+    image: redis:7-alpine
+    container_name: msg-ha-redis-sentinel-1
+    depends_on: [redis-master, redis-replica]
+    command: >
+      sh -c "printf 'port 26379\nsentinel monitor mymaster redis-master 6379 2\nsentinel down-after-milliseconds mymaster 5000\nsentinel failover-timeout mymaster 10000\n' > /tmp/s.conf && redis-sentinel /tmp/s.conf"
+    networks: [msgcenter-ha-net]
+
+  redis-sentinel-2:
+    image: redis:7-alpine
+    container_name: msg-ha-redis-sentinel-2
+    depends_on: [redis-master, redis-replica]
+    command: >
+      sh -c "printf 'port 26379\nsentinel monitor mymaster redis-master 6379 2\nsentinel down-after-milliseconds mymaster 5000\nsentinel failover-timeout mymaster 10000\n' > /tmp/s.conf && redis-sentinel /tmp/s.conf"
+    networks: [msgcenter-ha-net]
+
+  redis-sentinel-3:
+    image: redis:7-alpine
+    container_name: msg-ha-redis-sentinel-3
+    depends_on: [redis-master, redis-replica]
+    command: >
+      sh -c "printf 'port 26379\nsentinel monitor mymaster redis-master 6379 2\nsentinel down-after-milliseconds mymaster 5000\nsentinel failover-timeout mymaster 10000\n' > /tmp/s.conf && redis-sentinel /tmp/s.conf"
+    networks: [msgcenter-ha-net]
+
+  # ==================== Kafka 3 节点 KRaft 高可用集群 ====================
+  kafka-1:
+    image: apache/kafka:3.7.1
+    container_name: msg-ha-kafka-1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-1:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
+    networks: [msgcenter-ha-net]
+
+  kafka-2:
+    image: apache/kafka:3.7.1
+    container_name: msg-ha-kafka-2
+    environment:
+      KAFKA_NODE_ID: 2
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-2:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
+    networks: [msgcenter-ha-net]
+
+  kafka-3:
+    image: apache/kafka:3.7.1
+    container_name: msg-ha-kafka-3
+    environment:
+      KAFKA_NODE_ID: 3
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-3:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
+    networks: [msgcenter-ha-net]
+
+  # ==================== 应用双节点（生产强可靠 acks=all） ====================
+  msg-app-1:
+    image: bitstorm/msgcenter:2.1.0
+    env_file: [.env]
+    ports: ["8082:8082"]
+    environment:
+      MYSQL_HOST: mysql-master
+      REDIS_HOST: redis-master
+      KAFKA_BOOTSTRAP_SERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
+      SPRING_KAFKA_PRODUCER_ACKS: all
+    networks: [msgcenter-ha-net]
+
+  msg-app-2:
+    image: bitstorm/msgcenter:2.1.0
+    env_file: [.env]
+    ports: ["8083:8082"]
+    environment:
+      MYSQL_HOST: mysql-master
+      REDIS_HOST: redis-master
+      KAFKA_BOOTSTRAP_SERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
+      SPRING_KAFKA_PRODUCER_ACKS: all
+    networks: [msgcenter-ha-net]
+
+  # ==================== Prometheus + Grafana 监控大盘 ====================
+  prometheus:
+    image: prom/prometheus:v2.51.2
+    container_name: msg-ha-prometheus
+    ports: ["9090:9090"]
+    volumes:
+      - ./docker/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    networks: [msgcenter-ha-net]
+
+  grafana:
+    image: grafana/grafana:10.4.2
+    container_name: msg-ha-grafana
+    ports: ["3000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin123}
+    volumes:
+      - ./docker/monitoring/grafana-dashboard.json:/var/lib/grafana/dashboards/msgcenter.json:ro
+    networks: [msgcenter-ha-net]
+
+networks:
+  msgcenter-ha-net:
+    driver: bridge

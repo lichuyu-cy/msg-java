@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="cn.bitoffer.msgcenter.mapper.BatchTaskMapper">
+    <resultMap id="batchTaskMap" type="cn.bitoffer.msgcenter.model.BatchTaskModel">
+        <result column="id" property="id"/>
+        <result column="batch_id" property="batchId"/>
+        <result column="template_id" property="templateId"/>
+        <result column="source_id" property="sourceId"/>
+        <result column="channel" property="channel"/>
+        <result column="priority" property="priority"/>
+        <result column="total_count" property="totalCount"/>
+        <result column="dispatched_count" property="dispatchedCount"/>
+        <result column="success_count" property="successCount"/>
+        <result column="fail_count" property="failCount"/>
+        <result column="status" property="status"/>
+        <result column="trace_id" property="traceId"/>
+        <result column="create_time" property="createTime"/>
+        <result column="modify_time" property="modifyTime"/>
+    </resultMap>
+
+    <insert id="save" useGeneratedKeys="true" keyProperty="task.id">
+        insert into t_msg_batch_task (`batch_id`,`template_id`,`source_id`,`channel`,`priority`,`total_count`,`dispatched_count`,`success_count`,`fail_count`,`status`,`trace_id`)
+        values (#{task.batchId},#{task.templateId},#{task.sourceId},#{task.channel},#{task.priority},#{task.totalCount},#{task.dispatchedCount},#{task.successCount},#{task.failCount},#{task.status},#{task.traceId})
+    </insert>
+
+    <select id="getByBatchId" resultMap="batchTaskMap">
+        select * from t_msg_batch_task where batch_id = #{batchId}
+    </select>
+
+    <select id="listRecent" resultMap="batchTaskMap">
+        select * from t_msg_batch_task order by id desc limit #{limit}
+    </select>
+
+    <update id="updateDispatchedAndStatus">
+        update t_msg_batch_task
+        set dispatched_count = #{dispatchedCount},
+            fail_count = fail_count + #{failCount},
+            status = #{status}
+        where batch_id = #{batchId}
+    </update>
+
+    <update id="incrementSuccess">
+        update t_msg_batch_task
+        set success_count = success_count + 1,
+            status = if(success_count + 1 + fail_count >= total_count, 3, status)
+        where batch_id = #{batchId}
+    </update>
+
+    <update id="incrementFail">
+        update t_msg_batch_task
+        set fail_count = fail_count + 1,
+            status = if(success_count + fail_count + 1 >= total_count, 3, status)
+        where batch_id = #{batchId}
+    </update>
+
+    <update id="tryMarkCompleted">
+        update t_msg_batch_task
+        set status = 3
+        where batch_id = #{batchId}
+          and status != 3
+          and (success_count + fail_count) >= total_count
+    </update>
+</mapper>
