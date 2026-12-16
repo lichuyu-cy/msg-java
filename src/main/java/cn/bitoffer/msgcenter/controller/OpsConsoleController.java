@@ -28,6 +28,7 @@ import cn.bitoffer.msgcenter.observability.MsgLifecycleRecorder;
 import cn.bitoffer.msgcenter.observability.MsgMetricsCollector;
 import cn.bitoffer.msgcenter.observability.OpsAuditService;
 import cn.bitoffer.msgcenter.observability.RealAlertService;
+import cn.bitoffer.msgcenter.service.DeadLetterService;
 import cn.bitoffer.msgcenter.service.QuotaService;
 import cn.bitoffer.msgcenter.service.TemplateService;
 import cn.bitoffer.msgcenter.utils.JSONUtil;
@@ -85,6 +86,9 @@ public class OpsConsoleController {
 
     @Autowired(required = false)
     private OpsAuditService opsAuditService;
+
+    @Autowired(required = false)
+    private DeadLetterService deadLetterService;
 
     @Autowired
     private DataArchiveService dataArchiveService;
@@ -311,6 +315,29 @@ public class OpsConsoleController {
         return ResponseEntity.ok(opsAuditService.listRecent(limit));
     }
 
+    @PostMapping("/dlq/replay/dry-run")
+    public ResponseEntity<Map<String, Object>> dryRunDlqReplay(@RequestBody(required = false) DlqReplayBatchReq req) {
+        if (deadLetterService == null) {
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "DeadLetterService 未初始化");
+        }
+        DlqReplayBatchReq r = req != null ? req : new DlqReplayBatchReq();
+        return ResponseEntity.ok(deadLetterService.dryRunReplay(
+                r.getChannel(), r.getErrorCode(), r.getFromEpochMs(), r.getToEpochMs(), r.getLimit()));
+    }
+
+    @PostMapping("/dlq/replay/batch")
+    public ResponseEntity<Map<String, Object>> batchReplayDlq(@RequestBody DlqReplayBatchReq req) {
+        if (deadLetterService == null) {
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "DeadLetterService 未初始化");
+        }
+        if (req == null) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "重放请求体不能为空");
+        }
+        return ResponseEntity.ok(deadLetterService.batchReplayWithDryRun(
+                req.getDryRunToken(), req.getChannel(), req.getErrorCode(),
+                req.getFromEpochMs(), req.getToEpochMs(), req.getLimit(), req.getOperator()));
+    }
+
     @GetMapping("/kafka-lag")
     public ResponseEntity<Map<String, Object>> kafkaLag() {
         return ResponseEntity.ok(kafkaLagInspector.inspectKafkaLag());
@@ -533,9 +560,20 @@ public class OpsConsoleController {
     private String[] parseSourceQuotaKey(String key) {
         int idx = key.lastIndexOf(':');
         if (idx <= 0 || idx >= key.length() - 1) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "SOURCE_QUOTA key 格式应为 sourceId:channel，例如 bench-sms:2");
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "SOURCE_QUOTA key 格式应为 <sourceId>:<channel>");
         }
         return new String[]{key.substring(0, idx), key.substring(idx + 1)};
+    }
+
+    @Data
+    public static class DlqReplayBatchReq {
+        private String dryRunToken;
+        private Integer channel;
+        private String errorCode;
+        private Long fromEpochMs;
+        private Long toEpochMs;
+        private int limit = 50;
+        private String operator = "agent-approved";
     }
 
     @Data

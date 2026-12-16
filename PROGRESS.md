@@ -60,3 +60,15 @@
   3. 新增 `OpsAuditService` 将全部受控写操作落 `t_ops_audit_log`（含脱敏原值/新值与结果）并提供 `/msg/ops/audit/list`。
 - **测试结果**：`mvn test` **27/27 通过**（原有 24 + 新增 3 项安全与审计测试全绿）。
 - **未完成项**：无（进入跨仓库任务 T6）。
+
+## T6 死信重放 dry-run 与受控批量重放（2026-12-16）
+
+> 跨仓库任务，同步见 `agent-msg/PROGRESS.md` 的 T6 记录。
+
+- **改动文件**：
+  - 修改 `src/main/java/cn/bitoffer/msgcenter/service/DeadLetterService.java`、`service/impl/DeadLetterServiceImpl.java`
+  - 修改 `src/main/java/cn/bitoffer/msgcenter/controller/OpsConsoleController.java`
+  - 新增 `src/test/java/cn/bitoffer/msgcenter/DlqDryRunAndBatchReplayTest.java`
+- **设计理由**：新增 `POST /msg/ops/dlq/replay/dry-run` 与 `POST /msg/ops/dlq/replay/batch`：dry-run 预检统计总匹配数、将重放条数、已发送成功跳过数、黑名单跳过数、下线模板跳过数并签发短期 `dryRunToken`（硬上限 100 条）；正式批量重放强制校验有效 `dryRunToken` 且与过滤条件一致，执行前二次实时复核幂等终态与状态机 CAS（0->1），补齐反序列化后 `msgID` 兜底，严禁重复发送并落 `t_ops_audit_log`。
+- **测试结果**：`mvn test` **28/28 通过**（原有 27 + 新增 1 项混合死信集合 dry-run/防重复/防绕过测试全绿）。
+- **未完成项**：无（进入 `agent-msg` T7）。
