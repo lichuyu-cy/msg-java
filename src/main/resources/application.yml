@@ -111,8 +111,8 @@ send-msg-conf:
   tencent-sms-secret-key: ${TENCENT_SMS_SECRET_KEY:}
   tencent-sms-sdk-app-id: ${TENCENT_SMS_SDK_APP_ID:}
   tencent-sms-sign-name: ${TENCENT_SMS_SIGN_NAME:消息中台}
-  # 上游回调签名密钥与本机回执自回调基础地址
-  callback-sign-secret: ${CALLBACK_SIGN_SECRET:xmsg_callback_hmac_secret_2026}
+  # 上游回调签名密钥（必须由环境变量注入）与本机回执自回调基础地址
+  callback-sign-secret: ${CALLBACK_SIGN_SECRET:}
   self-base-url: ${SELF_BASE_URL:http://127.0.0.1:8082}
   # 数据冷热归档保留天数（热表默认保留 30 天，支持在管理台触发按自定义天数立即归档）
   archive-retention-days: 30
@@ -135,3 +135,7 @@ send-msg-conf:
   lark-provider-mode: ${LARK_PROVIDER_MODE:real}
   feishu-backup-webhook-url: ${FEISHU_BACKUP_WEBHOOK_URL:}
   feishu-backup-webhook-secret: ${FEISHU_BACKUP_WEBHOOK_SECRET:}
+  # 运维写接口内部令牌鉴权与环境隔离开关（生产环境务必设 FAULT_INJECTION_ENABLED=false）
+  ops-internal-token: ${OPS_INTERNAL_TOKEN:}
+  ops-token-auth-enabled: ${OPS_TOKEN_AUTH_ENABLED:true}
+  fault-injection-enabled: ${FAULT_INJECTION_ENABLED:true}

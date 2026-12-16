@@ -5,8 +5,11 @@ import cn.bitoffer.common.model.ResponseEntity;
 import cn.bitoffer.msgcenter.callback.DeliveryReceiptService;
 import cn.bitoffer.msgcenter.exception.BusinessException;
 import cn.bitoffer.msgcenter.exception.ErrorCode;
+import cn.bitoffer.msgcenter.mapper.GlobalQuotaMapper;
 import cn.bitoffer.msgcenter.mapper.MsgQueueTimerMapper;
 import cn.bitoffer.msgcenter.mapper.MsgRecordMapper;
+import cn.bitoffer.msgcenter.mapper.SourceQuotaMapper;
+import cn.bitoffer.msgcenter.observability.OpsAuditService;
 import cn.bitoffer.msgcenter.model.*;
 import cn.bitoffer.msgcenter.model.dto.BatchSendReq;
 import cn.bitoffer.msgcenter.model.dto.BlacklistReq;
@@ -58,6 +61,15 @@ public class MsgCenterController {
 
     @Resource
     private DeliveryReceiptService deliveryReceiptService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private OpsAuditService opsAuditService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private SourceQuotaMapper sourceQuotaMapper;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private GlobalQuotaMapper globalQuotaMapper;
 
     // ==================== 模板管理、在线预览与审核流 ====================
 
@@ -181,13 +193,35 @@ public class MsgCenterController {
 
     @PostMapping(value = "/quota/global")
     public ResponseEntity<Void> upsertGlobalQuota(@RequestBody GlobalQuotaModel globalQuotaModel) {
+        String before = "";
+        if (globalQuotaMapper != null && globalQuotaModel != null) {
+            GlobalQuotaModel old = globalQuotaMapper.getGlobalQuota(globalQuotaModel.getChannel());
+            if (old != null) before = old.getNum() + "/" + old.getUnit();
+        }
         quotaService.saveOrUpdateGlobalQuota(globalQuotaModel);
+        if (opsAuditService != null && globalQuotaModel != null) {
+            opsAuditService.record("ops-or-agent", "GLOBAL_QUOTA_UPDATE",
+                    String.valueOf(globalQuotaModel.getChannel()),
+                    "channel=" + globalQuotaModel.getChannel() + ", num=" + globalQuotaModel.getNum(),
+                    before, globalQuotaModel.getNum() + "/" + globalQuotaModel.getUnit(), "SUCCESS", null);
+        }
         return ResponseEntity.ok();
     }
 
     @PostMapping(value = "/quota/source")
     public ResponseEntity<Void> upsertSourceQuota(@RequestBody SourceQuotaModel sourceQuotaModel) {
+        String before = "";
+        if (sourceQuotaMapper != null && sourceQuotaModel != null) {
+            SourceQuotaModel old = sourceQuotaMapper.getSourceQuota(sourceQuotaModel.getChannel(), sourceQuotaModel.getSourceId());
+            if (old != null) before = old.getNum() + "/" + old.getUnit();
+        }
         quotaService.saveOrUpdateSourceQuota(sourceQuotaModel);
+        if (opsAuditService != null && sourceQuotaModel != null) {
+            String key = sourceQuotaModel.getSourceId() + ":" + sourceQuotaModel.getChannel();
+            opsAuditService.record("ops-or-agent", "SOURCE_QUOTA_UPDATE", key,
+                    "sourceId=" + sourceQuotaModel.getSourceId() + ", channel=" + sourceQuotaModel.getChannel() + ", num=" + sourceQuotaModel.getNum(),
+                    before, sourceQuotaModel.getNum() + "/" + sourceQuotaModel.getUnit(), "SUCCESS", null);
+        }
         return ResponseEntity.ok();
     }
 
@@ -212,6 +246,10 @@ public class MsgCenterController {
         } else {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "不支持的黑名单类型或缺少 channel");
         }
+        if (opsAuditService != null) {
+            opsAuditService.record("ops", "BLACKLIST_ADD", req.getType() + ":" + req.getChannel() + ":" + req.getValue(),
+                    "type=" + req.getType(), "ABSENT", "PRESENT", "SUCCESS", null);
+        }
         return ResponseEntity.ok();
     }
 
@@ -227,6 +265,10 @@ public class MsgCenterController {
         } else {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "不支持的黑名单类型或缺少 channel");
         }
+        if (opsAuditService != null) {
+            opsAuditService.record("ops", "BLACKLIST_REMOVE", req.getType() + ":" + req.getChannel() + ":" + req.getValue(),
+                    "type=" + req.getType(), "PRESENT", "ABSENT", "SUCCESS", null);
+        }
         return ResponseEntity.ok();
     }
 
@@ -240,6 +282,10 @@ public class MsgCenterController {
     @PostMapping(value = "/dlq/replay")
     public ResponseEntity<Void> replayDlq(@RequestParam(value = "msgId") String msgId) {
         deadLetterService.replayDeadLetter(msgId);
+        if (opsAuditService != null) {
+            opsAuditService.record("ops-or-agent", "DLQ_REPLAY_SINGLE", msgId,
+                    "msgId=" + msgId, "PENDING", "REPLAYED", "SUCCESS", null);
+        }
         return ResponseEntity.ok();
     }
 }

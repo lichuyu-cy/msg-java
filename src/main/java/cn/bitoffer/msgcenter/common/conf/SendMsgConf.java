@@ -102,8 +102,8 @@ public class SendMsgConf {
     @Value("${send-msg-conf.tencent-sms-sign-name:消息中台}")
     private String tencentSmsSignName;
 
-    // 上游回调签名与自回调地址
-    @Value("${send-msg-conf.callback-sign-secret:xmsg_callback_hmac_secret_2026}")
+    // 上游回调签名与自回调地址（密钥必须通过环境变量注入，严禁代码硬编码）
+    @Value("${send-msg-conf.callback-sign-secret:}")
     private String callbackSignSecret;
 
     @Value("${send-msg-conf.self-base-url:http://127.0.0.1:8082}")
@@ -161,6 +161,16 @@ public class SendMsgConf {
 
     @Value("${send-msg-conf.feishu-backup-webhook-secret:}")
     private String feishuBackupWebhookSecret;
+
+    // 运维写接口内部令牌鉴权与环境开关
+    @Value("${send-msg-conf.ops-internal-token:}")
+    private String opsInternalToken;
+
+    @Value("${send-msg-conf.ops-token-auth-enabled:true}")
+    private boolean opsTokenAuthEnabled = true;
+
+    @Value("${send-msg-conf.fault-injection-enabled:true}")
+    private boolean faultInjectionEnabled = true;
 
     public long getBackoffDelaySeconds(int retryIndex) {
         List<Long> delays = getRetryBackoffDelayList();

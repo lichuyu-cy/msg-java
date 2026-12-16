@@ -26,6 +26,7 @@ import cn.bitoffer.msgcenter.observability.ErrorCodeCatalog;
 import cn.bitoffer.msgcenter.observability.KafkaLagInspector;
 import cn.bitoffer.msgcenter.observability.MsgLifecycleRecorder;
 import cn.bitoffer.msgcenter.observability.MsgMetricsCollector;
+import cn.bitoffer.msgcenter.observability.OpsAuditService;
 import cn.bitoffer.msgcenter.observability.RealAlertService;
 import cn.bitoffer.msgcenter.service.QuotaService;
 import cn.bitoffer.msgcenter.service.TemplateService;
@@ -81,6 +82,9 @@ public class OpsConsoleController {
 
     @Autowired(required = false)
     private ErrorCodeCatalog errorCodeCatalog;
+
+    @Autowired(required = false)
+    private OpsAuditService opsAuditService;
 
     @Autowired
     private DataArchiveService dataArchiveService;
@@ -222,6 +226,11 @@ public class OpsConsoleController {
         String beforeRole = StringUtils.defaultIfBlank(stringRedisTemplate.opsForValue().get(redisKey), "PRIMARY");
         stringRedisTemplate.opsForValue().set(redisKey, normRole);
         configChangelogRecorder.record("ROUTE", normChannel, beforeRole, normRole, operator);
+        if (opsAuditService != null) {
+            opsAuditService.record(operator, "ROUTE_SWITCH", normChannel,
+                    "channel=" + normChannel + ", preferredRole=" + normRole,
+                    beforeRole, normRole, "SUCCESS", null);
+        }
 
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("channel", normChannel);
@@ -293,6 +302,15 @@ public class OpsConsoleController {
         return ResponseEntity.ok(errorCodeCatalog.getDeployVersionInfo());
     }
 
+    @GetMapping("/audit/list")
+    public ResponseEntity<List<OpsAuditService.AuditRecord>> listAuditLogs(
+            @RequestParam(value = "limit", defaultValue = "50") int limit) {
+        if (opsAuditService == null) {
+            return ResponseEntity.ok(Collections.emptyList());
+        }
+        return ResponseEntity.ok(opsAuditService.listRecent(limit));
+    }
+
     @GetMapping("/kafka-lag")
     public ResponseEntity<Map<String, Object>> kafkaLag() {
         return ResponseEntity.ok(kafkaLagInspector.inspectKafkaLag());
@@ -362,6 +380,10 @@ public class OpsConsoleController {
         resp.put("evicted", true);
         resp.put("type", normType);
         resp.put("key", key);
+        if (opsAuditService != null) {
+            opsAuditService.record("agent-or-ops", "CACHE_EVICT", normType + ":" + key,
+                    "type=" + normType + ", key=" + key, "DIRTY_CACHE", "EVICTED", "SUCCESS", null);
+        }
         return ResponseEntity.ok(resp);
     }
 
