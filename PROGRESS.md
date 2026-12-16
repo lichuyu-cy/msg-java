@@ -1,0 +1,26 @@
+# msg-java 改造进度记录（PROGRESS.md）
+
+> 对应执行文档：《消息推送智能告警运维 Agent：执行文档》（执行顺序：T0 → T1 → T2 → T3 → T4 → T5 → T6 → T7 → T8 → T9 → T11 → T10）
+> 关联仓库：`e:\ldx\project\agent-msg`（详见其 `PROGRESS.md`）
+
+## T0 基线确认（2026-12-16）
+
+### 1. 原有未提交改动记录（执行前已存在，严禁覆盖或顺手提交无关文档）
+- **代码/配置改动（按确认保留为改造基线，仅在后续相关任务改动时增量演进）**：
+  - `M docker-compose.yml`（新增 `ALERT_WATCHDOG_INTERVAL_MS=5000`、`ALERT_WATCHDOG_COOLDOWN_MS=15000`）
+  - `M src/main/java/cn/bitoffer/msgcenter/common/conf/SendMsgConf.java`（新增 `alertWatchdogCooldownMs`）
+  - `M src/main/java/cn/bitoffer/msgcenter/controller/OpsConsoleController.java`（新增 `POST /msg/ops/eval/reset`）
+  - `M src/main/java/cn/bitoffer/msgcenter/observability/AlertWatchdogTask.java`（可配巡检间隔/冷却及 `resetCooldowns()`）
+  - `M src/main/java/cn/bitoffer/msgcenter/observability/MsgMetricsCollector.java`（新增 `resetWindowForEval()` 与 `evalBaselinePoint`）
+  - `M src/main/resources/application.yml`（新增 `alert-watchdog-interval-ms` / `alert-watchdog-cooldown-ms`）
+- **文档类改动（本次全程不触碰、不提交）**：
+  - `M README.md`、`M/D/?? docs/*`、`?? docs.zip`
+
+### 2. 基线测试与运行环境
+- **构建与单测**：JDK 11（`D:\java\JDK11`）+ Maven 3.9.11（本地仓库 `E:\csInstall\maven\apache-maven-3.9.11\mvn_repo` 含 `bitstorm-svr` 父 POM）
+- **基线 `mvn test` 结果**：7 个测试类，**20/20 通过，0 失败，0 错误，0 跳过**（BUILD SUCCESS）
+- **Docker 基础设施**：MySQL 8.0（3307）、Redis 7（6379）、Kafka 3.7.1（9092）、PGVector 16（5433）均健康运行；旧版 `msgcenter-app-1/2` 容器已停止，改由宿主机单节点运行最新代码。
+- **端到端基线连通性**：宿主机启动 `msg-java`（8082）与 `agent-msg`（8085）均 UP，`/actuator/health/readiness=UP`，`/msg/ops/metrics/window?windowSec=60` 正常返回，向 `agent-msg` 推送告警成功落库 `alert_incident`。
+- **已知待处理安全点**：`application.yml` / `SendMsgConf.java` 中 `CALLBACK_SIGN_SECRET` 存在默认密钥值，将在 T5 收口为环境变量注入；运维写接口暂缺内部令牌鉴权，将在 T5 补齐。
+- **改动文件**：新增 `PROGRESS.md`
+- **未完成项**：无（进入 T1–T3 `agent-msg` 改造，随后进入 T4 跨仓库改造）
