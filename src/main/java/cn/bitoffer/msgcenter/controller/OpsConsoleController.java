@@ -46,6 +46,7 @@ import java.util.*;
  */
 @RestController
 @RequestMapping("/msg/ops")
+@lombok.extern.slf4j.Slf4j
 public class OpsConsoleController {
 
     @Autowired
@@ -89,6 +90,9 @@ public class OpsConsoleController {
 
     @Autowired(required = false)
     private DeadLetterService deadLetterService;
+
+    @Autowired(required = false)
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     @Autowired
     private DataArchiveService dataArchiveService;
@@ -199,6 +203,30 @@ public class OpsConsoleController {
         }
         if (alertWatchdogTask != null) {
             alertWatchdogTask.resetCooldowns();
+        }
+        // 清理测试残留的死信、到期定时任务、黑名单缓存，恢复种子模板状态(NORMAL=2)与默认配额
+        try {
+            if (jdbcTemplate != null) {
+                jdbcTemplate.update("DELETE FROM t_msg_dead_letter");
+                jdbcTemplate.update("DELETE FROM t_msg_tmp_queue_timer");
+                jdbcTemplate.update("UPDATE t_msg_template SET status = 2 WHERE template_id IN ('tpl_lark_bench','tpl_ecom_order_paid_lark','tpl_db_slow_sql_lark','tpl_db_repl_lag_lark','tpl_sms_bench')");
+                jdbcTemplate.update("UPDATE t_source_quota SET num = 30000, unit = 1000 WHERE source_id IN ('bench-lark','ecom-order','dba-monitor','bench-sms')");
+            }
+            stringRedisTemplate.delete(Constants.REDIS_KEY_TIMER_BUCKETS);
+            for (String tplKey : Arrays.asList("tpl_lark_bench", "tpl_ecom_order_paid_lark", "tpl_db_slow_sql_lark", "tpl_db_repl_lag_lark", "tpl_sms_bench")) {
+                templateService.evictCache(tplKey);
+            }
+            for (String[] sq : Arrays.asList(
+                    new String[]{"bench-lark", "3"},
+                    new String[]{"ecom-order", "3"},
+                    new String[]{"dba-monitor", "3"},
+                    new String[]{"bench-sms", "2"})) {
+                quotaService.evictSourceQuotaCache(sq[0], Integer.parseInt(sq[1]));
+            }
+            stringRedisTemplate.delete(Constants.REDIS_KEY_BLACKLIST_SOURCE);
+            stringRedisTemplate.delete("XMSG:blacklist:to:3");
+        } catch (Exception e) {
+            log.warn("[EvalReset] 清理残留数据部分跳过: {}", e.getMessage());
         }
         return ResponseEntity.ok(Map.of("reset", true));
     }

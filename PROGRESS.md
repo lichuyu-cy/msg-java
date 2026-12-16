@@ -72,3 +72,13 @@
 - **设计理由**：新增 `POST /msg/ops/dlq/replay/dry-run` 与 `POST /msg/ops/dlq/replay/batch`：dry-run 预检统计总匹配数、将重放条数、已发送成功跳过数、黑名单跳过数、下线模板跳过数并签发短期 `dryRunToken`（硬上限 100 条）；正式批量重放强制校验有效 `dryRunToken` 且与过滤条件一致，执行前二次实时复核幂等终态与状态机 CAS（0->1），补齐反序列化后 `msgID` 兜底，严禁重复发送并落 `t_ops_audit_log`。
 - **测试结果**：`mvn test` **28/28 通过**（原有 27 + 新增 1 项混合死信集合 dry-run/防重复/防绕过测试全绿）。
 - **未完成项**：无（进入 `agent-msg` T7）。
+
+## T9: 纯飞书（LARK）评测环境重置、告警收敛防误报与实测联调
+
+- **完成状态**：已完成（单测 28/28 全绿，支撑 20 条 LARK 端到端真实 API 评测）。
+- **改动文件**：
+  - `src/main/java/cn/bitoffer/msgcenter/controller/OpsConsoleController.java`：增强 `POST /msg/ops/eval/reset`，清理 `t_msg_dead_letter`、`t_msg_tmp_queue_timer` 与 Redis 定时桶 `XMSG:timer:buckets`，恢复种子模板状态（`NORMAL=2`）与默认来源配额并驱逐 L1/L2 缓存与黑名单。
+  - `src/main/java/cn/bitoffer/msgcenter/observability/AlertWatchdogTask.java`：`HIGH_TOPIC_DELAY_OR_LAG` 归因到 `mostActiveChannel`（避免拆出冗余 `CHANNEL:ALL:HIGH` 工单）；`TIMER_DELAY_SURGE` 增加 `timerFaultPaused || !timerLeader || maxDelaySec >= 25` 条件规避 Sentinel 5s 重试定时行误报。
+- **设计理由**：确保评测用例之间零脏数据/状态泄漏、同源告警收敛到单一故障桶、避免瞬时重试任务触发定时告警噪声。
+- **测试结果**：`mvn test`（JDK 11）28/28 全绿；容器单节点实测支撑 `agent-msg` 20 条 LARK 评测检出率 100%、状态断言 100%。
+- **未完成项**：无（继续推进 T11 控制台）。

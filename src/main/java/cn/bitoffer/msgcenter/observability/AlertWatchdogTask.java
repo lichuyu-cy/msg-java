@@ -134,9 +134,10 @@ public class AlertWatchdogTask {
             long highE2eAvgLatencyMs = toLong(kafkaLag.get("highE2eAvgLatencyMs"));
             if (highTopicLag > 50 || highE2eAvgLatencyMs > 3000) {
                 pushAlert(
-                        "HIGH_TOPIC_DELAY_OR_LAG", "CHANNEL", "ALL", "HIGH",
+                        "HIGH_TOPIC_DELAY_OR_LAG", "CHANNEL", mostActiveChannel, "HIGH",
                         "高优先级队列积压或端到端延迟超阈值",
-                        String.format("high-topic 实时 Lag=%d，近60s 高优端到端平均耗时=%dms", highTopicLag, highE2eAvgLatencyMs),
+                        String.format("high-topic 实时 Lag=%d，近60s 高优端到端平均耗时=%dms，活跃渠道=%s",
+                                highTopicLag, highE2eAvgLatencyMs, mostActiveChannel),
                         kafkaLag
                 );
             }
@@ -188,17 +189,19 @@ public class AlertWatchdogTask {
                 );
             }
 
-            // 7. TIMER_DELAY_SURGE（定时消息到点未发/扫描阻塞）
+            // 7. TIMER_DELAY_SURGE（定时消息到点未发/扫描阻塞；规避 5s Sentinel 重试瞬时行误报）
             if (timerMsgConsumer != null) {
                 Map<String, Object> timerStats = timerMsgConsumer.getTimerDelayStats();
                 long dueCount = toLong(timerStats.get("duePendingCount"));
                 long maxDelaySec = toLong(timerStats.get("maxDelaySeconds"));
-                if (dueCount > 0 && maxDelaySec >= 10) {
+                boolean timerFaultPaused = Boolean.TRUE.equals(timerStats.get("faultPaused"));
+                boolean timerLeader = !Boolean.FALSE.equals(timerStats.get("timerLeader"));
+                if (dueCount > 0 && (timerFaultPaused || !timerLeader || maxDelaySec >= 25)) {
                     pushAlert(
                             "TIMER_DELAY_SURGE", "SCHEDULE", "ALL", "ALL",
                             "定时消息到点未发延迟超阈值",
-                            String.format("当前到点未发定时消息=%d条，最大延迟=%d秒，timerLeader=%s",
-                                    dueCount, maxDelaySec, timerStats.get("timerLeader")),
+                            String.format("当前到点未发定时消息=%d条，最大延迟=%d秒，timerLeader=%s，faultPaused=%s",
+                                    dueCount, maxDelaySec, timerStats.get("timerLeader"), timerFaultPaused),
                             timerStats, null, null
                     );
                 }
