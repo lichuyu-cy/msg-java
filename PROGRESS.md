@@ -96,3 +96,11 @@
   - `mvn test`（JDK 11）31/31 全绿。
   - 联调实测：静态资源 `html/css/js=200`；无 `X-Ops-Token` 写接口返回 `401`；携带令牌切流→审计→回滚恢复 `PRIMARY`；Agent 只读代理返回真实工单且 `approveUrl` 泄漏为 `False`；浏览器实测 Tab 1/3/4/5 均渲染正常、0 JS 报错、无绕过飞书 HITL 的审批按钮。
 - **未完成项**：无（进入 T10 文档收尾、Javadoc 核查与一键演示脚本）。
+
+## T10: 文档收尾、核心类三问 Javadoc 复核与端到端演示验证
+
+- **完成状态**：已完成（16/16 新增核心类含三问 Javadoc；端到端演示脚本 `agent-msg/scripts/demo_e2e.ps1` 实跑全链路通过）。
+- **核查要点**：
+  - `DimensionMetricsTracker`、`MsgLifecycleRecorder`、`ErrorCodeCatalog`、`OpsAuditService`、`OpsTokenInterceptor` 等新增核心类均包含“解决什么问题 / 为什么这样设计 / 代价是什么”类级 Javadoc。
+  - 原有未提交文档（`README.md`、`docs/*`、`docs.zip`、`docker-compose.yml`）全程保持原样、未被覆盖或误提交。
+- **未完成项**：无（全部任务 T0→T9→T11→T10 已完成）。
