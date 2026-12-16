@@ -19,6 +19,7 @@ import cn.bitoffer.msgcenter.msgpush.channel.EmailServiceImpl;
 import cn.bitoffer.msgcenter.msgpush.channel.LarkServiceImpl;
 import cn.bitoffer.msgcenter.msgpush.channel.SMSServiceImpl;
 import cn.bitoffer.msgcenter.msgpush.provider.ChannelFaultSimulator;
+import cn.bitoffer.msgcenter.msgpush.provider.SharedHttpClientHolder;
 import cn.bitoffer.msgcenter.observability.AlertWatchdogTask;
 import cn.bitoffer.msgcenter.observability.ConfigChangelogRecorder;
 import cn.bitoffer.msgcenter.observability.DimensionMetricsTracker;
@@ -28,6 +29,7 @@ import cn.bitoffer.msgcenter.observability.MsgLifecycleRecorder;
 import cn.bitoffer.msgcenter.observability.MsgMetricsCollector;
 import cn.bitoffer.msgcenter.observability.OpsAuditService;
 import cn.bitoffer.msgcenter.observability.RealAlertService;
+import cn.bitoffer.msgcenter.service.BlacklistService;
 import cn.bitoffer.msgcenter.service.DeadLetterService;
 import cn.bitoffer.msgcenter.service.QuotaService;
 import cn.bitoffer.msgcenter.service.TemplateService;
@@ -36,10 +38,19 @@ import lombok.Data;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.net.URI;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 运营控制台监控看板与运维演练 API（支撑内置 Web UI 实时监控、故障注入、主备路由切换、配置缓存核查与智能告警诊断 Agent 联动）
@@ -123,6 +134,18 @@ public class OpsConsoleController {
 
     @Autowired
     private QuotaService quotaService;
+
+    @Autowired(required = false)
+    private BlacklistService blacklistService;
+
+    @Autowired(required = false)
+    private SharedHttpClientHolder httpClientHolder;
+
+    private final ScheduledExecutorService sseScheduler = Executors.newScheduledThreadPool(2, r -> {
+        Thread t = new Thread(r, "ops-console-sse-");
+        t.setDaemon(true);
+        return t;
+    });
 
     @GetMapping("/dashboard")
     public ResponseEntity<Map<String, Object>> dashboard() {
@@ -288,6 +311,277 @@ public class OpsConsoleController {
     public ResponseEntity<Map<String, Object>> windowMetrics(
             @RequestParam(value = "windowSec", defaultValue = "60") int windowSec) {
         return ResponseEntity.ok(metricsCollector.buildWindowMetricsSnapshot(windowSec));
+    }
+
+    @GetMapping("/metrics/trend")
+    public ResponseEntity<Map<String, Object>> metricsTrend(
+            @RequestParam(value = "minutes", defaultValue = "30") int minutes) {
+        return ResponseEntity.ok(metricsCollector.getTrendSnapshot(minutes));
+    }
+
+    @GetMapping(value = "/metrics/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter streamMetrics() {
+        SseEmitter emitter = new SseEmitter(180_000L);
+        ScheduledFuture<?> future = sseScheduler.scheduleAtFixedRate(() -> {
+            try {
+                Map<String, Object> payload = new LinkedHashMap<>();
+                payload.put("timestamp", java.time.Instant.now().toString());
+                payload.put("windowSec", 60);
+                payload.put("windowMetrics", metricsCollector.buildWindowMetricsSnapshot(60));
+                payload.put("kafkaLag", kafkaLagInspector != null ? kafkaLagInspector.inspectKafkaLag() : Collections.emptyMap());
+                payload.put("timerDelay", timerMsgConsumer != null ? timerMsgConsumer.getTimerDelayStats() : Collections.emptyMap());
+                Map<String, String> routes = new LinkedHashMap<>();
+                routes.put("SMS", readPreferredRole("SMS"));
+                routes.put("EMAIL", readPreferredRole("EMAIL"));
+                routes.put("LARK", readPreferredRole("LARK"));
+                payload.put("preferredRoutes", routes);
+                payload.put("faultRules", faultSimulator != null ? faultSimulator.getAllRules() : Collections.emptyMap());
+                emitter.send(SseEmitter.event().name("metrics").data(payload));
+            } catch (Exception ex) {
+                emitter.complete();
+            }
+        }, 0, 3, TimeUnit.SECONDS);
+        Runnable cancel = () -> future.cancel(true);
+        emitter.onCompletion(cancel);
+        emitter.onTimeout(cancel);
+        emitter.onError(e -> cancel.run());
+        return emitter;
+    }
+
+    @GetMapping("/env-info")
+    public ResponseEntity<Map<String, Object>> envInfo() {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("faultInjectionEnabled", sendMsgConf.isFaultInjectionEnabled());
+        m.put("larkProviderMode", sendMsgConf.getLarkProviderMode());
+        m.put("opsTokenAuthEnabled", sendMsgConf.isOpsTokenAuthEnabled());
+        m.put("agentConfigured", StringUtils.isNotBlank(sendMsgConf.getAgentWebhookUrl()));
+        m.put("deployVersion", errorCodeCatalog != null ? errorCodeCatalog.getDeployVersionInfo() : Collections.emptyMap());
+        m.put("serverTime", java.time.Instant.now().toString());
+        return ResponseEntity.ok(m);
+    }
+
+    @GetMapping("/alert-thresholds")
+    public ResponseEntity<Map<String, Object>> getAlertThresholds() {
+        return ResponseEntity.ok(currentThresholdMap());
+    }
+
+    @PostMapping("/alert-thresholds")
+    public ResponseEntity<Map<String, Object>> updateAlertThresholds(@RequestBody AlertThresholdReq req) {
+        if (req == null) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "阈值更新参数不能为空");
+        }
+        if (req.getAlertReceiptRateMin() != null && (req.getAlertReceiptRateMin() < 0.10 || req.getAlertReceiptRateMin() > 0.99)) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "alertReceiptRateMin 越界，允许范围 [0.10, 0.99]");
+        }
+        if (req.getAlertHighLagMax() != null && (req.getAlertHighLagMax() < 5 || req.getAlertHighLagMax() > 50000)) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "alertHighLagMax 越界，允许范围 [5, 50000]");
+        }
+        if (req.getAlertHighE2eMsMax() != null && (req.getAlertHighE2eMsMax() < 200 || req.getAlertHighE2eMsMax() > 60000)) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "alertHighE2eMsMax 越界，允许范围 [200, 60000] ms");
+        }
+        if (req.getAlertRejectRatioMin() != null && (req.getAlertRejectRatioMin() < 0.10 || req.getAlertRejectRatioMin() > 0.99)) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "alertRejectRatioMin 越界，允许范围 [0.10, 0.99]");
+        }
+        if (req.getAlertTimerDelaySecMax() != null && (req.getAlertTimerDelaySecMax() < 5 || req.getAlertTimerDelaySecMax() > 3600)) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "alertTimerDelaySecMax 越界，允许范围 [5, 3600] s");
+        }
+        if (req.getAlertWatchdogCooldownMs() != null && (req.getAlertWatchdogCooldownMs() < 5000 || req.getAlertWatchdogCooldownMs() > 600000)) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "alertWatchdogCooldownMs 越界，允许范围 [5000, 600000] ms");
+        }
+
+        String beforeJson = JSONUtil.toJsonString(currentThresholdMap());
+        applyThresholdReq(req);
+        Map<String, Object> afterMap = currentThresholdMap();
+        String afterJson = JSONUtil.toJsonString(afterMap);
+        if (opsAuditService != null) {
+            opsAuditService.record(StringUtils.defaultIfBlank(req.getOperator(), "ops-console"),
+                    "ALERT_THRESHOLD_UPDATE", "watchdog",
+                    "thresholds updated", beforeJson, afterJson, "SUCCESS", null);
+        }
+        return ResponseEntity.ok(afterMap);
+    }
+
+    @PostMapping("/audit/{auditId}/rollback")
+    public ResponseEntity<Map<String, Object>> rollbackAudit(
+            @PathVariable("auditId") long auditId,
+            @RequestParam(value = "operator", defaultValue = "ops-console") String operator) {
+        if (opsAuditService == null) {
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "OpsAuditService 未初始化");
+        }
+        OpsAuditService.AuditRecord rec = opsAuditService.findById(auditId);
+        if (rec == null) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "审计记录不存在: auditId=" + auditId);
+        }
+        String action = StringUtils.upperCase(StringUtils.trimToEmpty(rec.getAction()));
+        String target = StringUtils.trimToEmpty(rec.getTargetKey());
+        String before = StringUtils.trimToEmpty(rec.getBeforeValue());
+        String restoredSummary;
+
+        if ("ROUTE_SWITCH".equals(action)) {
+            String targetRole = ("BACKUP".equalsIgnoreCase(before) || "PRIMARY".equalsIgnoreCase(before)) ? before.toUpperCase() : "PRIMARY";
+            stringRedisTemplate.opsForValue().set(Constants.REDIS_KEY_PREFERRED_ROUTE + target, targetRole);
+            configChangelogRecorder.record("ROUTE", target, rec.getAfterValue(), targetRole, operator + "(rollback)");
+            restoredSummary = target + "->" + targetRole;
+        } else if ("SOURCE_QUOTA_UPDATE".equals(action)) {
+            String[] keyParts = parseSourceQuotaKey(target);
+            String[] numUnit = before.split("/");
+            if (numUnit.length < 2) {
+                throw new BusinessException(ErrorCode.PARAMS_ERROR, "原配额值不可回滚(首次创建无原值): " + before);
+            }
+            SourceQuotaModel model = new SourceQuotaModel();
+            model.setSourceId(keyParts[0]);
+            model.setChannel(Integer.parseInt(keyParts[1]));
+            model.setNum(Integer.parseInt(numUnit[0].trim()));
+            model.setUnit(Integer.parseInt(numUnit[1].trim()));
+            quotaService.saveOrUpdateSourceQuota(model);
+            restoredSummary = target + "=" + before;
+        } else if ("GLOBAL_QUOTA_UPDATE".equals(action)) {
+            String[] numUnit = before.split("/");
+            if (numUnit.length < 2) {
+                throw new BusinessException(ErrorCode.PARAMS_ERROR, "原全局配额值不可回滚: " + before);
+            }
+            GlobalQuotaModel model = new GlobalQuotaModel();
+            model.setChannel(Integer.parseInt(target));
+            model.setNum(Integer.parseInt(numUnit[0].trim()));
+            model.setUnit(Integer.parseInt(numUnit[1].trim()));
+            quotaService.saveOrUpdateGlobalQuota(model);
+            restoredSummary = "global:" + target + "=" + before;
+        } else if ("TEMPLATE_STATUS".equals(action)) {
+            if (before.contains("NORMAL") || "2".equals(before)) {
+                templateService.approveTemplate(target, "rollback_from_audit_" + auditId);
+            } else if (before.contains("OFFLINE") || "4".equals(before)) {
+                templateService.offlineTemplate(target, "rollback_from_audit_" + auditId);
+            } else {
+                throw new BusinessException(ErrorCode.PARAMS_ERROR, "模板原状态不支持自动回滚: " + before);
+            }
+            restoredSummary = target + "->" + before;
+        } else if ("BLACKLIST_ADD".equals(action) || "BLACKLIST_REMOVE".equals(action)) {
+            if (blacklistService == null) {
+                throw new BusinessException(ErrorCode.SYSTEM_ERROR, "BlacklistService 未初始化");
+            }
+            String[] parts = target.split(":", 3);
+            if (parts.length < 3) {
+                throw new BusinessException(ErrorCode.PARAMS_ERROR, "黑名单目标键格式无法回滚: " + target);
+            }
+            boolean shouldRemove = "BLACKLIST_ADD".equals(action);
+            if ("source".equalsIgnoreCase(parts[0])) {
+                if (shouldRemove) blacklistService.removeSourceFromBlacklist(parts[2]);
+                else blacklistService.addSourceToBlacklist(parts[2]);
+            } else {
+                int ch = Integer.parseInt(parts[1]);
+                if (shouldRemove) blacklistService.removeRecipientFromBlacklist(ch, parts[2]);
+                else blacklistService.addRecipientToBlacklist(ch, parts[2]);
+            }
+            restoredSummary = target + (shouldRemove ? " removed" : " re-added");
+        } else if ("ALERT_THRESHOLD_UPDATE".equals(action)) {
+            Map<String, Object> oldMap = JSONUtil.parseMap(before, String.class, Object.class);
+            if (oldMap == null || oldMap.isEmpty()) {
+                throw new BusinessException(ErrorCode.PARAMS_ERROR, "原告警阈值 JSON 解析失败");
+            }
+            AlertThresholdReq oldReq = new AlertThresholdReq();
+            if (oldMap.get("alertReceiptRateMin") instanceof Number) {
+                oldReq.setAlertReceiptRateMin(((Number) oldMap.get("alertReceiptRateMin")).doubleValue());
+            }
+            if (oldMap.get("alertHighLagMax") instanceof Number) {
+                oldReq.setAlertHighLagMax(((Number) oldMap.get("alertHighLagMax")).longValue());
+            }
+            if (oldMap.get("alertHighE2eMsMax") instanceof Number) {
+                oldReq.setAlertHighE2eMsMax(((Number) oldMap.get("alertHighE2eMsMax")).longValue());
+            }
+            if (oldMap.get("alertRejectRatioMin") instanceof Number) {
+                oldReq.setAlertRejectRatioMin(((Number) oldMap.get("alertRejectRatioMin")).doubleValue());
+            }
+            if (oldMap.get("alertTimerDelaySecMax") instanceof Number) {
+                oldReq.setAlertTimerDelaySecMax(((Number) oldMap.get("alertTimerDelaySecMax")).longValue());
+            }
+            if (oldMap.get("alertWatchdogCooldownMs") instanceof Number) {
+                oldReq.setAlertWatchdogCooldownMs(((Number) oldMap.get("alertWatchdogCooldownMs")).longValue());
+            }
+            applyThresholdReq(oldReq);
+            restoredSummary = before;
+        } else {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "该审计类型不支持自动回滚: action=" + action);
+        }
+
+        OpsAuditService.AuditRecord rbRec = opsAuditService.record(
+                operator, "ROLLBACK_" + action, target,
+                "rollbackOfId=" + auditId + ", restored=" + restoredSummary,
+                rec.getAfterValue(), before, "SUCCESS", auditId);
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("rolledBack", true);
+        resp.put("sourceAuditId", auditId);
+        resp.put("rollbackAuditId", rbRec.getId());
+        resp.put("restored", restoredSummary);
+        return ResponseEntity.ok(resp);
+    }
+
+    // ==================== Agent 只读联动代理（绝不透传 X-Ops-Token、绝不绕过飞书 HITL 审批） ====================
+
+    @GetMapping("/agent/incidents")
+    public ResponseEntity<Object> proxyAgentIncidents(@RequestParam(value = "limit", defaultValue = "30") int limit) {
+        return ResponseEntity.ok(proxyAgentGet("/api/incidents?limit=" + Math.max(1, Math.min(limit, 100))));
+    }
+
+    @GetMapping("/agent/incidents/{id}")
+    public ResponseEntity<Object> proxyAgentIncidentDetail(@PathVariable("id") String id) {
+        if (!id.matches("^[A-Za-z0-9_\\-]{4,64}$")) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "非法 incidentId");
+        }
+        return ResponseEntity.ok(proxyAgentGet("/api/incidents/" + id));
+    }
+
+    @GetMapping("/agent/incidents/{id}/trace")
+    public ResponseEntity<Object> proxyAgentIncidentTrace(@PathVariable("id") String id) {
+        if (!id.matches("^[A-Za-z0-9_\\-]{4,64}$")) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "非法 incidentId");
+        }
+        return ResponseEntity.ok(proxyAgentGet("/api/incidents/" + id + "/trace"));
+    }
+
+    @GetMapping("/agent/approvals")
+    public ResponseEntity<Object> proxyAgentApprovals(@RequestParam(value = "limit", defaultValue = "30") int limit) {
+        // 严格只读：不携带 X-Ops-Token，agent-msg 不会返回签名审批链接，杜绝绕过飞书 HITL
+        return ResponseEntity.ok(proxyAgentGet("/api/approvals?limit=" + Math.max(1, Math.min(limit, 100))));
+    }
+
+    private Object proxyAgentGet(String path) {
+        String base = sendMsgConf.resolveAgentApiBaseUrl();
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(base + path))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET()
+                    .build();
+            HttpResponse<String> resp = (httpClientHolder != null ? httpClientHolder.getClient() : java.net.http.HttpClient.newHttpClient())
+                    .send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
+                Object parsed = JSONUtil.parseObject(resp.body(), Object.class);
+                return parsed != null ? parsed : resp.body();
+            }
+            return Map.of("agentReachable", false, "status", resp.statusCode(), "message", "Agent 返回非 2xx 状态");
+        } catch (Exception e) {
+            return Map.of("agentReachable", false, "agentBaseUrl", base, "message", "Agent 服务暂未连通: " + e.getMessage());
+        }
+    }
+
+    private Map<String, Object> currentThresholdMap() {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("alertReceiptRateMin", sendMsgConf.getAlertReceiptRateMin());
+        m.put("alertHighLagMax", sendMsgConf.getAlertHighLagMax());
+        m.put("alertHighE2eMsMax", sendMsgConf.getAlertHighE2eMsMax());
+        m.put("alertRejectRatioMin", sendMsgConf.getAlertRejectRatioMin());
+        m.put("alertTimerDelaySecMax", sendMsgConf.getAlertTimerDelaySecMax());
+        m.put("alertWatchdogCooldownMs", sendMsgConf.getAlertWatchdogCooldownMs());
+        return m;
+    }
+
+    private void applyThresholdReq(AlertThresholdReq req) {
+        if (req.getAlertReceiptRateMin() != null) sendMsgConf.setAlertReceiptRateMin(req.getAlertReceiptRateMin());
+        if (req.getAlertHighLagMax() != null) sendMsgConf.setAlertHighLagMax(req.getAlertHighLagMax());
+        if (req.getAlertHighE2eMsMax() != null) sendMsgConf.setAlertHighE2eMsMax(req.getAlertHighE2eMsMax());
+        if (req.getAlertRejectRatioMin() != null) sendMsgConf.setAlertRejectRatioMin(req.getAlertRejectRatioMin());
+        if (req.getAlertTimerDelaySecMax() != null) sendMsgConf.setAlertTimerDelaySecMax(req.getAlertTimerDelaySecMax());
+        if (req.getAlertWatchdogCooldownMs() != null) sendMsgConf.setAlertWatchdogCooldownMs(req.getAlertWatchdogCooldownMs());
     }
 
     @GetMapping("/dimensions/window")
@@ -602,6 +896,17 @@ public class OpsConsoleController {
         private Long toEpochMs;
         private int limit = 50;
         private String operator = "agent-approved";
+    }
+
+    @Data
+    public static class AlertThresholdReq {
+        private Double alertReceiptRateMin;
+        private Long alertHighLagMax;
+        private Long alertHighE2eMsMax;
+        private Double alertRejectRatioMin;
+        private Long alertTimerDelaySecMax;
+        private Long alertWatchdogCooldownMs;
+        private String operator = "ops-console";
     }
 
     @Data

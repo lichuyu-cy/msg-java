@@ -104,7 +104,13 @@ public class MsgCenterController {
     @PostMapping(value = "/template/approve")
     public ResponseEntity<Void> approveTemplate(@RequestParam("templateId") String templateId,
                                                 @RequestParam(value = "remark", required = false) String remark) {
+        String before = readTemplateStatusStr(templateId);
         templateService.approveTemplate(templateId, remark);
+        if (opsAuditService != null) {
+            opsAuditService.record("ops", "TEMPLATE_STATUS", templateId,
+                    "action=APPROVE, remark=" + (remark == null ? "" : remark),
+                    before, "NORMAL(2)", "SUCCESS", null);
+        }
         return ResponseEntity.ok();
     }
 
@@ -118,8 +124,24 @@ public class MsgCenterController {
     @PostMapping(value = "/template/offline")
     public ResponseEntity<Void> offlineTemplate(@RequestParam("templateId") String templateId,
                                                 @RequestParam(value = "remark", required = false) String remark) {
+        String before = readTemplateStatusStr(templateId);
         templateService.offlineTemplate(templateId, remark);
+        if (opsAuditService != null) {
+            opsAuditService.record("ops", "TEMPLATE_STATUS", templateId,
+                    "action=OFFLINE, remark=" + (remark == null ? "" : remark),
+                    before, "OFFLINE(4)", "SUCCESS", null);
+        }
         return ResponseEntity.ok();
+    }
+
+    private String readTemplateStatusStr(String templateId) {
+        try {
+            TemplateModel old = templateService.GetTemplateWithCache(templateId);
+            if (old == null) return "UNKNOWN";
+            return old.getStatus() == 2 ? "NORMAL(2)" : (old.getStatus() == 4 ? "OFFLINE(4)" : String.valueOf(old.getStatus()));
+        } catch (Exception e) {
+            return "UNKNOWN";
+        }
     }
 
     @PostMapping(value = "/template/preview")
@@ -193,13 +215,17 @@ public class MsgCenterController {
 
     @PostMapping(value = "/quota/global")
     public ResponseEntity<Void> upsertGlobalQuota(@RequestBody GlobalQuotaModel globalQuotaModel) {
+        if (globalQuotaModel == null || globalQuotaModel.getNum() < 1 || globalQuotaModel.getNum() > 1000000
+                || globalQuotaModel.getUnit() < 100 || globalQuotaModel.getUnit() > 60000) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "全局配额参数越界: num 必须在 [1, 1000000]，unit 必须在 [100, 60000] ms");
+        }
         String before = "";
-        if (globalQuotaMapper != null && globalQuotaModel != null) {
+        if (globalQuotaMapper != null) {
             GlobalQuotaModel old = globalQuotaMapper.getGlobalQuota(globalQuotaModel.getChannel());
             if (old != null) before = old.getNum() + "/" + old.getUnit();
         }
         quotaService.saveOrUpdateGlobalQuota(globalQuotaModel);
-        if (opsAuditService != null && globalQuotaModel != null) {
+        if (opsAuditService != null) {
             opsAuditService.record("ops-or-agent", "GLOBAL_QUOTA_UPDATE",
                     String.valueOf(globalQuotaModel.getChannel()),
                     "channel=" + globalQuotaModel.getChannel() + ", num=" + globalQuotaModel.getNum(),
@@ -210,13 +236,17 @@ public class MsgCenterController {
 
     @PostMapping(value = "/quota/source")
     public ResponseEntity<Void> upsertSourceQuota(@RequestBody SourceQuotaModel sourceQuotaModel) {
+        if (sourceQuotaModel == null || sourceQuotaModel.getNum() < 1 || sourceQuotaModel.getNum() > 1000000
+                || sourceQuotaModel.getUnit() < 100 || sourceQuotaModel.getUnit() > 60000) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "来源配额参数越界: num 必须在 [1, 1000000]，unit 必须在 [100, 60000] ms");
+        }
         String before = "";
-        if (sourceQuotaMapper != null && sourceQuotaModel != null) {
+        if (sourceQuotaMapper != null) {
             SourceQuotaModel old = sourceQuotaMapper.getSourceQuota(sourceQuotaModel.getChannel(), sourceQuotaModel.getSourceId());
             if (old != null) before = old.getNum() + "/" + old.getUnit();
         }
         quotaService.saveOrUpdateSourceQuota(sourceQuotaModel);
-        if (opsAuditService != null && sourceQuotaModel != null) {
+        if (opsAuditService != null) {
             String key = sourceQuotaModel.getSourceId() + ":" + sourceQuotaModel.getChannel();
             opsAuditService.record("ops-or-agent", "SOURCE_QUOTA_UPDATE", key,
                     "sourceId=" + sourceQuotaModel.getSourceId() + ", channel=" + sourceQuotaModel.getChannel() + ", num=" + sourceQuotaModel.getNum(),

@@ -29,6 +29,7 @@ import java.util.stream.Collectors;
 public class MsgMetricsCollector {
 
     private static final int MAX_RING_SLOTS = 12; // 每 10 秒打点 1 次，保留最近 2 分钟 (120s)
+    private static final int MAX_TREND_POINTS = 180; // 每 10 秒采样 1 个趋势点，覆盖最近 30 分钟 (1800s)
 
     @Autowired(required = false)
     private MeterRegistry meterRegistry;
@@ -72,8 +73,9 @@ public class MsgMetricsCollector {
     private final LongAdder highE2eTotalMs = new LongAdder();
     private final LongAdder highE2eSamples = new LongAdder();
 
-    // 10 秒粒度的环形历史快照队列
+    // 10 秒粒度的环形历史快照队列与 30 分钟趋势队列
     private final Deque<CumulativePoint> ringBuffer = new ConcurrentLinkedDeque<>();
+    private final Deque<Map<String, Object>> trendBuffer = new ConcurrentLinkedDeque<>();
     private volatile CumulativePoint evalBaselinePoint = null;
 
     @PostConstruct
@@ -107,6 +109,58 @@ public class MsgMetricsCollector {
         while (ringBuffer.size() > MAX_RING_SLOTS + 1) {
             ringBuffer.pollFirst();
         }
+        appendTrendSample();
+    }
+
+    @SuppressWarnings("unchecked")
+    private void appendTrendSample() {
+        try {
+            Map<String, Object> snap = buildWindowMetricsSnapshot(60);
+            Map<String, Object> channels = (Map<String, Object>) snap.get("channels");
+            Map<String, Object> lark = channels != null ? (Map<String, Object>) channels.get("LARK") : null;
+            long nowMs = System.currentTimeMillis();
+            java.time.LocalTime lt = java.time.Instant.ofEpochMilli(nowMs)
+                    .atZone(java.time.ZoneId.of("Asia/Shanghai")).toLocalTime();
+            String label = String.format("%02d:%02d:%02d", lt.getHour(), lt.getMinute(), lt.getSecond());
+            Map<String, Object> pt = new LinkedHashMap<>();
+            pt.put("ts", nowMs);
+            pt.put("time", label);
+            pt.put("totalSend", snap.get("windowReceivedTotal"));
+            pt.put("checkRejected", snap.get("windowCheckRejectedTotal"));
+            pt.put("highE2eAvgLatencyMs", snap.get("highE2eAvgLatencyMs"));
+            if (lark != null) {
+                pt.put("larkSuccess", lark.get("windowSuccess"));
+                pt.put("larkFailed", lark.get("windowFailed"));
+                pt.put("larkAvgLatencyMs", lark.get("windowAvgLatencyMs"));
+                pt.put("larkReceiptRate", lark.get("windowReceiptRate"));
+                pt.put("larkSentinelBlocked", lark.get("windowSentinelBlocked"));
+                pt.put("larkDlq", lark.get("windowDlq"));
+            }
+            trendBuffer.addLast(pt);
+            while (trendBuffer.size() > MAX_TREND_POINTS) {
+                trendBuffer.pollFirst();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    public Map<String, Object> getTrendSnapshot(int minutes) {
+        int clampedMin = Math.max(1, Math.min(minutes, 30));
+        int maxPoints = clampedMin * 6;
+        if (trendBuffer.isEmpty()) {
+            appendTrendSample();
+        }
+        List<Map<String, Object>> all = new ArrayList<>(trendBuffer);
+        if (all.size() > maxPoints) {
+            all = all.subList(all.size() - maxPoints, all.size());
+        }
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("minutes", clampedMin);
+        resp.put("windowSec", 60);
+        resp.put("sampleIntervalSec", 10);
+        resp.put("updatedAt", java.time.Instant.now().toString());
+        resp.put("points", all);
+        return resp;
     }
 
     public void recordReceived(int channel, String type) {
@@ -352,6 +406,7 @@ public class MsgMetricsCollector {
         snapshot.put("windowCheckRejectedByHandler", wRejectedByHandler);
         snapshot.put("topRejectedSources", topRejectedSources);
         snapshot.put("highE2eAvgLatencyMs", highE2eAvgLatencyMs);
+        snapshot.put("timestamp", java.time.Instant.ofEpochMilli(now).toString());
         return snapshot;
     }
 

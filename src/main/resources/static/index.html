@@ -3,1768 +3,457 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>通用消息推送中台 · 运营监控控制台</title>
-  <style>
-    :root {
-      --bg: #0f172a;
-      --panel: #1e293b;
-      --panel-2: #162033;
-      --border: #334155;
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-      --primary: #3b82f6;
-      --primary-hover: #2563eb;
-      --success: #10b981;
-      --warn: #f59e0b;
-      --danger: #ef4444;
-      --purple: #8b5cf6;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      display: flex;
-      min-height: 100vh;
-      font-size: 14px;
-    }
-    .sidebar {
-      width: 230px;
-      background: #0b1120;
-      border-right: 1px solid var(--border);
-      display: flex;
-      flex-direction: column;
-      padding: 20px 12px;
-      position: fixed;
-      top: 0; bottom: 0; left: 0;
-    }
-    .brand {
-      font-size: 16px;
-      font-weight: 700;
-      padding: 8px 12px 18px;
-      border-bottom: 1px solid var(--border);
-      margin-bottom: 14px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .brand span.dot {
-      width: 10px; height: 10px; border-radius: 50%;
-      background: var(--success);
-      box-shadow: 0 0 8px var(--success);
-    }
-    .nav-item {
-      padding: 10px 14px;
-      border-radius: 8px;
-      cursor: pointer;
-      color: var(--muted);
-      margin-bottom: 4px;
-      transition: all .15s;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-    .nav-item:hover { background: #1e293b; color: var(--text); }
-    .nav-item.active { background: var(--primary); color: #fff; font-weight: 600; }
-    .sidebar-footer {
-      margin-top: auto;
-      padding: 12px;
-      font-size: 12px;
-      color: var(--muted);
-      border-top: 1px solid var(--border);
-      line-height: 1.8;
-    }
-    .sidebar-footer a { color: #60a5fa; text-decoration: none; }
-    .main {
-      margin-left: 230px;
-      flex: 1;
-      padding: 24px 28px;
-      max-width: calc(100vw - 230px);
-    }
-    .topbar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 20px;
-    }
-    .topbar h1 { font-size: 20px; font-weight: 700; }
-    .badge {
-      display: inline-block;
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 600;
-    }
-    .b-green { background: rgba(16,185,129,.18); color: #34d399; }
-    .b-blue { background: rgba(59,130,246,.18); color: #60a5fa; }
-    .b-yellow { background: rgba(245,158,11,.18); color: #fbbf24; }
-    .b-red { background: rgba(239,68,68,.18); color: #f87171; }
-    .b-purple { background: rgba(139,92,246,.18); color: #a78bfa; }
-    .b-gray { background: rgba(148,163,184,.18); color: #cbd5e1; }
-    .grid { display: grid; gap: 16px; margin-bottom: 18px; }
-    .g-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-    .g-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    .g-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 16px 18px;
-    }
-    .card h3 {
-      font-size: 14px;
-      color: var(--muted);
-      font-weight: 600;
-      margin-bottom: 12px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    .stat-num { font-size: 26px; font-weight: 700; margin-bottom: 4px; }
-    .stat-sub { font-size: 12px; color: var(--muted); }
-    .tab-page { display: none; }
-    .tab-page.active { display: block; }
-    .form-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; align-items: flex-end; }
-    label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 4px; }
-    input, select, textarea {
-      background: #0f172a;
-      border: 1px solid var(--border);
-      color: var(--text);
-      padding: 8px 10px;
-      border-radius: 6px;
-      font-size: 13px;
-      width: 100%;
-      outline: none;
-      transition: border-color .15s;
-    }
-    input:focus, select:focus, textarea:focus { border-color: var(--primary); }
-    textarea { min-height: 82px; font-family: ui-monospace, Consolas, monospace; }
-    .field { flex: 1; min-width: 160px; }
-    button {
-      background: var(--primary);
-      color: #fff;
-      border: none;
-      padding: 8px 14px;
-      border-radius: 6px;
-      cursor: pointer;
-      font-size: 13px;
-      font-weight: 600;
-      transition: .15s;
-      white-space: nowrap;
-    }
-    button:hover { background: var(--primary-hover); }
-    button.btn-sm { padding: 4px 9px; font-size: 12px; }
-    button.btn-green { background: #059669; }
-    button.btn-green:hover { background: #047857; }
-    button.btn-warn { background: #d97706; }
-    button.btn-warn:hover { background: #b45309; }
-    button.btn-red { background: #dc2626; }
-    button.btn-red:hover { background: #b91c1c; }
-    button.btn-ghost { background: transparent; border: 1px solid var(--border); color: var(--text); }
-    button.btn-ghost:hover { background: rgba(148,163,184,.12); }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td {
-      text-align: left;
-      padding: 9px 10px;
-      border-bottom: 1px solid var(--border);
-      vertical-align: middle;
-      word-break: break-word;
-    }
-    th { color: var(--muted); font-weight: 600; font-size: 12px; background: var(--panel-2); }
-    .progress { height: 8px; background: #0f172a; border-radius: 99px; overflow: hidden; margin-top: 6px; }
-    .progress-bar { height: 100%; background: var(--primary); transition: width .3s; }
-    .toast {
-      position: fixed; right: 24px; bottom: 24px;
-      background: #0f172a; border: 1px solid var(--primary);
-      color: #fff; padding: 12px 18px; border-radius: 8px;
-      box-shadow: 0 8px 24px rgba(0,0,0,.45);
-      z-index: 9999; display: none; max-width: 460px;
-    }
-    .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
-    .preview-box {
-      background: #0b1120; border: 1px dashed var(--border);
-      padding: 12px; border-radius: 8px; margin-top: 10px; white-space: pre-wrap;
-    }
-    .clickable-id {
-      cursor: pointer;
-      color: #93c5fd;
-      text-decoration: underline dotted rgba(147,197,253,.45);
-    }
-    .clickable-id:hover { color: #fff; }
-
-    /* ==================== 可输入模糊检索 + 下拉实时拉取组合框 (ComboSearch) ==================== */
-    .combo-wrap {
-      position: relative;
-      width: 100%;
-    }
-    .combo-input {
-      padding-right: 48px !important;
-    }
-    .combo-actions {
-      position: absolute;
-      right: 6px;
-      top: 50%;
-      transform: translateY(-50%);
-      display: flex;
-      align-items: center;
-      gap: 2px;
-    }
-    .combo-btn {
-      background: transparent !important;
-      border: none;
-      color: var(--muted);
-      padding: 2px 5px;
-      font-size: 12px;
-      border-radius: 4px;
-      cursor: pointer;
-      line-height: 1;
-    }
-    .combo-btn:hover { color: #fff; background: rgba(148,163,184,.18) !important; }
-    .combo-menu {
-      position: absolute;
-      left: 0;
-      right: 0;
-      top: calc(100% + 4px);
-      background: #0b1120;
-      border: 1px solid #475569;
-      border-radius: 8px;
-      box-shadow: 0 12px 28px rgba(0,0,0,.6);
-      max-height: 290px;
-      overflow-y: auto;
-      z-index: 1200;
-      display: none;
-    }
-    .combo-menu.open { display: block; }
-    .combo-header {
-      padding: 6px 10px;
-      font-size: 11px;
-      color: var(--muted);
-      border-bottom: 1px solid rgba(51,65,85,.7);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      background: #111b2e;
-      position: sticky;
-      top: 0;
-    }
-    .combo-item {
-      padding: 8px 10px;
-      cursor: pointer;
-      border-bottom: 1px solid rgba(51,65,85,.35);
-      transition: background .1s;
-    }
-    .combo-item:last-child { border-bottom: none; }
-    .combo-item:hover, .combo-item.active {
-      background: rgba(59,130,246,.22);
-    }
-    .combo-item-title {
-      font-size: 13px;
-      color: var(--text);
-      font-weight: 500;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-    }
-    .combo-item-sub {
-      font-size: 11px;
-      color: var(--muted);
-      margin-top: 2px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .combo-empty {
-      padding: 12px;
-      text-align: center;
-      color: var(--muted);
-      font-size: 12px;
-    }
-    mark.hl {
-      background: rgba(250,204,21,.28);
-      color: #fde047;
-      padding: 0 2px;
-      border-radius: 3px;
-    }
-    .hint-pill {
-      font-size: 11px;
-      color: #93c5fd;
-      background: rgba(59,130,246,.14);
-      border: 1px solid rgba(59,130,246,.3);
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-weight: 500;
-    }
-  </style>
+  <title>消息推送智能告警运维控制台 · MsgCenter Ops Console</title>
+  <link rel="stylesheet" href="/css/console.css" />
 </head>
 <body>
   <aside class="sidebar">
-    <div class="brand"><span class="dot"></span>MsgCenter 运营台</div>
-    <div class="nav-item active" onclick="switchTab('dashboard', this)"><span>📊 监控总览与告警</span></div>
-    <div class="nav-item" onclick="switchTab('send', this)"><span>🚀 发送 / 群发 / 定时</span></div>
-    <div class="nav-item" onclick="switchTab('templates', this)"><span>📝 模板审核与预览</span></div>
-    <div class="nav-item" onclick="switchTab('records', this)"><span>🔍 轨迹 / 回执 / 回调</span></div>
-    <div class="nav-item" onclick="switchTab('governance', this)"><span>🛡️ 配额与黑名单</span></div>
-    <div class="nav-item" onclick="switchTab('dlq', this)"><span>☠️ 死信工单与重放</span></div>
-    <div class="nav-item" onclick="switchTab('failover', this)"><span>⚡ 多供应商容灾演练</span></div>
-
+    <div class="brand">
+      <span class="dot" id="liveDot"></span>
+      <span>MsgCenter 运维控制台</span>
+    </div>
+    <div class="nav-item active" data-tab="overview">
+      <span>1. 实时监控总览</span>
+      <span class="badge b-blue" id="navWindowTag">60s</span>
+    </div>
+    <div class="nav-item" data-tab="drilldown">
+      <span>2. 维度下钻与轨迹</span>
+    </div>
+    <div class="nav-item" data-tab="tuning">
+      <span>3. 参数调节与回滚</span>
+      <span class="badge b-yellow">鉴权</span>
+    </div>
+    <div class="nav-item" data-tab="agent">
+      <span>4. 告警与 Agent 工单</span>
+      <span class="badge b-purple" id="navIncCount">0</span>
+    </div>
+    <div class="nav-item dev-only hidden" data-tab="fault" id="navFaultTab">
+      <span>5. 故障演练面板</span>
+      <span class="badge b-red">DEV</span>
+    </div>
     <div class="sidebar-footer">
-      <div><strong>可观测探针直达：</strong></div>
-      <div>• <a href="/actuator/health/liveness" target="_blank">Liveness 存活探针</a></div>
-      <div>• <a href="/actuator/health/readiness" target="_blank">Readiness 就绪探针</a></div>
-      <div>• <a href="/actuator/prometheus" target="_blank">Prometheus 指标</a></div>
+      <div>服务端口: <span class="mono">8082</span></div>
+      <div>飞书模式: <span id="sideLarkMode" class="mono">-</span></div>
+      <div>版本: <span id="sideVersion" class="mono">-</span></div>
+      <div><a href="/actuator/prometheus" target="_blank">Prometheus 指标 ↗</a></div>
+      <div><a href="/actuator/health" target="_blank">Health 健康检查 ↗</a></div>
     </div>
   </aside>
 
   <main class="main">
-    <div class="topbar">
-      <h1 id="pageTitle">📊 系统实时监控总览与告警</h1>
-      <div style="display:flex; gap:10px; align-items:center;">
-        <span id="nodeBadge" class="badge b-blue">加载中...</span>
-        <button class="btn-ghost" onclick="refreshCurrent()">🔄 刷新数据</button>
+    <header class="topbar">
+      <div class="topbar-left">
+        <h1>
+          消息推送智能告警运维控制台
+          <span class="badge b-green" id="streamStatusBadge">SSE 连接中...</span>
+          <span class="badge b-gray" id="envModeBadge">环境检测中...</span>
+        </h1>
+        <div class="topbar-meta">
+          <span>统计口径: <strong class="badge b-blue">近 60 秒滑动窗口</strong></span>
+          <span>最近刷新: <span class="mono" id="lastRefreshTime">-</span></span>
+          <button class="btn btn-sm btn-ghost" id="btnManualRefresh">立即刷新</button>
+        </div>
       </div>
-    </div>
+      <div class="token-box">
+        <label for="opsTokenInput">X-Ops-Token:</label>
+        <input type="password" id="opsTokenInput" placeholder="输入运维写接口令牌" autocomplete="off" />
+        <button class="btn btn-sm" id="btnSaveToken">保存</button>
+        <button class="btn btn-sm btn-ghost" id="btnClearToken">清除</button>
+      </div>
+    </header>
 
-    <!-- ==================== 1. 监控总览 ==================== -->
-    <section id="tab-dashboard" class="tab-page active">
+    <!-- TAB 1: 实时监控总览 -->
+    <section class="tab-pane active" id="tab-overview">
       <div class="grid g-4">
-        <div class="card">
-          <h3>节点分布式身份</h3>
-          <div class="stat-num" id="stWorker">-</div>
-          <div class="stat-sub" id="stLeader">定时调度角色: -</div>
+        <div class="kpi-card">
+          <div class="kpi-label"><span>近 60s 受理总量</span><span class="badge b-blue">ACCESS</span></div>
+          <div class="kpi-val" id="kpiReceived">0</div>
+          <div class="kpi-sub">前置拦截: <span id="kpiRejected">0</span></div>
         </div>
-        <div class="card">
-          <h3>累计已受理/已送达</h3>
-          <div class="stat-num" style="color:var(--success)" id="stSucceed">0</div>
-          <div class="stat-sub" id="stDelivered">其中运营商回执确认送达: 0</div>
+        <div class="kpi-card">
+          <div class="kpi-label"><span>飞书(LARK) 成功 / 回执率</span><span class="badge b-green" id="kpiLarkRoute">PRIMARY</span></div>
+          <div class="kpi-val" id="kpiLarkRates">-</div>
+          <div class="kpi-sub">平均耗时: <span id="kpiLarkLatency">0 ms</span></div>
         </div>
-        <div class="card">
-          <h3>待发 / 重试 / 失败</h3>
-          <div class="stat-num" style="color:var(--warn)" id="stPending">0</div>
-          <div class="stat-sub" id="stFailInfo">失败: 0 | 已撤回: 0</div>
+        <div class="kpi-card">
+          <div class="kpi-label"><span>Sentinel 熔断 / 死信增量</span><span class="badge b-yellow">RESILIENCE</span></div>
+          <div class="kpi-val" id="kpiResilience">0 / 0</div>
+          <div class="kpi-sub">近 60s 飞书熔断 / 新增 DLQ</div>
         </div>
-        <div class="card">
-          <h3>冷数据归档治理</h3>
-          <div class="stat-num" style="color:var(--purple)" id="stCold">0</div>
-          <div class="stat-sub" style="display:flex; gap:6px; align-items:center; margin-top:4px;">
-            <input id="archiveDays" type="number" value="30" style="width:64px;padding:3px 6px;" title="归档超过N天数据(填0可立刻演练归档)" />
-            <button class="btn-sm btn-ghost" onclick="runArchive()">立即归档</button>
-          </div>
+        <div class="kpi-card">
+          <div class="kpi-label"><span>高优 Lag / 定时最大延迟</span><span class="badge b-purple">QUEUE</span></div>
+          <div class="kpi-val" id="kpiLagTimer">0 / 0s</div>
+          <div class="kpi-sub">高优 E2E 耗时: <span id="kpiHighE2e">0 ms</span></div>
         </div>
       </div>
 
-      <div class="grid g-3" id="channelCards"></div>
-
-      <div class="grid g-2">
-        <div class="card">
-          <h3>优先级隔离线程池状态（有界队列 + CallerRunsPolicy）</h3>
-          <table>
-            <thead><tr><th>池名称</th><th>核心/最大</th><th>活跃/当前</th><th>队列积压</th><th>累计完成</th></tr></thead>
-            <tbody id="poolTable"></tbody>
-          </table>
-        </div>
-
-        <div class="card">
-          <h3>
-            <span>实时运维告警中心（真实飞书群机器人）</span>
-            <button class="btn-sm btn-warn" onclick="sendTestAlert()">🔔 发一条测试告警到飞书</button>
-          </h3>
-          <table>
-            <thead><tr><th>时间</th><th>级别</th><th>标题 & 内容</th><th>飞书送达</th></tr></thead>
-            <tbody id="alertTable"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- ==================== 2. 发送 / 群发 / 定时 ==================== -->
-    <section id="tab-send" class="tab-page">
-      <div class="grid g-2">
-        <div class="card">
-          <h3>
-            <span>单条消息测试（支持真实飞书 / 双邮箱 / 仿真短信 + 自动回执回调）</span>
-            <span class="hint-pill">下拉拉取 + 输入模糊匹配</span>
-          </h3>
-          <div class="form-row">
-            <div class="field" style="flex:1.4;">
-              <label>选择已生效模板（支持输入关键词如“电商 / 数据库 / 飞书 / 邮件”即时匹配）</label>
-              <div id="comboSendTpl"></div>
-            </div>
-            <div class="field" style="flex:0.9;">
-              <label>优先级</label>
-              <select id="sendPriority">
-                <option value="3">3 - 高优先级 (high-topic 验证码/告警)</option>
-                <option value="2">2 - 中优先级 (middle-topic 业务通知)</option>
-                <option value="1">1 - 低优先级 (low-topic 营销群发)</option>
-              </select>
-            </div>
-          </div>
-          <div class="form-row">
-            <div class="field">
-              <label>接收方 to（支持下拉选常用邮箱/飞书/手机，或自由输入）</label>
-              <div id="comboSendTo"></div>
-            </div>
-            <div class="field">
-              <label>定时延迟秒数（留空=即时发送；填 60=60秒后触发，可测试撤回）</label>
-              <input id="sendDelaySec" type="number" placeholder="留空表示即时发送" />
-            </div>
-          </div>
-          <div class="form-row">
-            <div class="field">
-              <label>模板变量 JSON（选中模板自动生成业务示例，后端强校验必填 ${var}）</label>
-              <textarea id="sendTplData">{"code":"668899"}</textarea>
-            </div>
-          </div>
-          <div class="form-row">
-            <div class="field">
-              <label>上游状态回调 notifyUrl（默认指向内置验签接收端点）</label>
-              <input id="sendNotifyUrl" value="http://127.0.0.1:8082/mock/upstream_callback" />
-            </div>
-          </div>
-          <button onclick="doSingleSend()">🚀 立即发送测试</button>
-          <div id="sendResultBox" class="preview-box mono" style="display:none;"></div>
-        </div>
-
-        <div class="card">
-          <h3>
-            <span>批量异步群发（/msg/batch_send）</span>
-            <span class="hint-pill">下拉拉取 + 输入模糊匹配</span>
-          </h3>
-          <div class="form-row">
-            <div class="field" style="flex:1.4;">
-              <label>选择模板（可输入模板名 / 业务线 / 渠道实时匹配）</label>
-              <div id="comboBatchTpl"></div>
-            </div>
-            <div class="field" style="flex:0.8;">
-              <label>优先级</label>
-              <select id="batchPriority">
-                <option value="1">1 - 低优先级</option>
-                <option value="2">2 - 中优先级</option>
-                <option value="3">3 - 高优先级</option>
-              </select>
-            </div>
-          </div>
-          <div class="form-row">
-            <div class="field">
-              <label>接收方列表（每行一个手机号/邮箱/default）</label>
-              <textarea id="batchRecipients">13800000001
-13800000002
-13800000003
-13800000004
-13800000005</textarea>
-            </div>
-          </div>
-          <div class="form-row">
-            <div class="field">
-              <label>公共模板变量 JSON</label>
-              <input id="batchCommonData" value='{"code":"888888","user_name":"VIP用户","order_id":"ORD2026001"}' />
-            </div>
-          </div>
-          <button class="btn-green" onclick="doBatchSend()">📦 提交异步批量任务</button>
-
-          <h3 style="margin-top:18px;">近期批量任务进度</h3>
-          <table>
-            <thead><tr><th>BatchID</th><th>总数/拆包</th><th>成功/失败</th><th>进度</th><th>状态</th></tr></thead>
-            <tbody id="batchTable"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="card">
-        <h3>近期定时消息队列（支持未触发定时任务一键撤回 /msg/cancel_timer）</h3>
-        <table>
-          <thead><tr><th>MsgID</th><th>计划触发时间</th><th>状态</th><th>操作</th></tr></thead>
-          <tbody id="timerTable"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- ==================== 3. 模板管理与审核 ==================== -->
-    <section id="tab-templates" class="tab-page">
-      <div class="grid g-2">
-        <div class="card">
-          <h3>新建消息模板（默认进入待审核状态）</h3>
-          <div class="form-row">
-            <div class="field"><label>模板名称</label><input id="tplName" placeholder="如：密码重置提醒 / 慢SQL告警" /></div>
-            <div class="field"><label>来源业务 sourceId（可下拉选或新建）</label><div id="comboTplSource"></div></div>
-          </div>
-          <div class="form-row">
-            <div class="field">
-              <label>推送渠道</label>
-              <select id="tplChannel">
-                <option value="3">3 - 飞书 (LARK)</option>
-                <option value="1">1 - 邮件 (EMAIL)</option>
-                <option value="2">2 - 短信 (SMS)</option>
-              </select>
-            </div>
-            <div class="field"><label>主题 Subject（支持 ${var}）</label><input id="tplSubject" placeholder="消息标题" /></div>
-          </div>
-          <div class="form-row">
-            <div class="field"><label>模板内容（使用 ${var} 占位符）</label><textarea id="tplContent" placeholder="您好 ${user_name}，您的验证码为 ${code}"></textarea></div>
-          </div>
-          <button onclick="createTemplate()">➕ 创建模板</button>
-        </div>
-
-        <div class="card">
-          <h3>
-            <span>在线变量提取与内容预览</span>
-            <span class="hint-pill">下拉拉取 + 输入模糊匹配</span>
-          </h3>
-          <div class="form-row">
-            <div class="field">
-              <label>模板 ID（下拉拉取全部模板，同时支持输入名称/ID实时匹配）</label>
-              <div id="comboPreviewTpl"></div>
-            </div>
-          </div>
-          <div class="form-row">
-            <div class="field"><label>示例变量 JSON</label><textarea id="previewVars">{"user_name":"张三","order_id":"NO20261211","code":"123456"}</textarea></div>
-          </div>
-          <button class="btn-ghost" onclick="doPreviewTemplate()">👁️ 渲染预览</button>
-          <div id="previewOutput" class="preview-box" style="display:none;"></div>
-        </div>
-      </div>
-
-      <div class="card">
-        <h3>
-          <span>模板列表与审核工作流（Cache-Aside 审核变更秒级失效缓存）</span>
-          <span id="tplCountBadge" class="badge b-blue">共 0 个模板</span>
-        </h3>
-        <div class="form-row">
-          <div class="field" style="flex:2;">
-            <input id="tplSearchInput" placeholder="🔎 输入关键字实时筛选模板（支持匹配 TemplateID / 名称 / 业务来源 / 主题 / 内容，如：电商、数据库、飞书）" oninput="renderTemplateTable()" />
-          </div>
-          <div class="field" style="flex:0.7;">
-            <select id="tplFilterChannel" onchange="renderTemplateTable()">
-              <option value="">全部渠道</option>
-              <option value="1">1 - 邮件 (EMAIL)</option>
-              <option value="2">2 - 短信 (SMS)</option>
-              <option value="3">3 - 飞书 (LARK)</option>
-            </select>
-          </div>
-          <div class="field" style="flex:0.7;">
-            <select id="tplFilterStatus" onchange="renderTemplateTable()">
-              <option value="">全部状态</option>
-              <option value="2">已生效</option>
-              <option value="1">待审核</option>
-              <option value="3">已驳回</option>
-              <option value="4">已下线</option>
-            </select>
-          </div>
-        </div>
-        <table>
-          <thead><tr><th>TemplateID</th><th>名称 / 渠道</th><th>来源</th><th>主题 / 模板内容</th><th>状态 / 审核备注</th><th>操作</th></tr></thead>
-          <tbody id="tplTable"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- ==================== 4. 轨迹 / 回执 / 回调 ==================== -->
-    <section id="tab-records" class="tab-page">
       <div class="card" style="margin-bottom:16px;">
-        <h3>
-          <span>全链路消息轨迹检索（支持 MsgID / TraceID / BatchID / 渠道 / 状态多维过滤）</span>
-          <span class="hint-pill">下拉实时拉取候选 + 输入模糊匹配同步检索</span>
-        </h3>
-        <div class="form-row">
-          <div class="field" style="flex:1.2;">
-            <label>MsgID（点击拉取近期消息 / 输入任意片段实时匹配）</label>
-            <div id="comboQMsgId"></div>
-          </div>
-          <div class="field" style="flex:1.2;">
-            <label>TraceID（点击拉取近期链路 / 输入模糊匹配）</label>
-            <div id="comboQTraceId"></div>
-          </div>
-          <div class="field" style="flex:1.0;">
-            <label>BatchID（点击拉取近期批次 / 输入模糊匹配）</label>
-            <div id="comboQBatchId"></div>
-          </div>
-          <div class="field" style="flex:0.75;">
-            <label>渠道</label>
-            <select id="qChannel" onchange="loadRecords()">
-              <option value="">全部渠道</option>
-              <option value="1">1-邮件</option>
-              <option value="2">2-短信</option>
-              <option value="3">3-飞书</option>
+        <div class="card-header">
+          <h3>近 30 分钟实时趋势图（10s 采样 · 60s 滑动窗口口径）</h3>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <select id="trendMetricSelect" style="background:#0b1120;color:#f1f5f9;border:1px solid #334155;border-radius:6px;padding:4px 8px;font-size:12px;">
+              <option value="larkAvgLatencyMs">飞书平均耗时 (ms)</option>
+              <option value="totalSend">受理发送量 (条/60s)</option>
+              <option value="larkReceiptRate">飞书回执送达率 (%)</option>
+              <option value="checkRejected">前置责任链拦截量 (条/60s)</option>
+              <option value="highE2eAvgLatencyMs">高优队列 E2E 延迟 (ms)</option>
             </select>
-          </div>
-          <div class="field" style="flex:0.85;">
-            <label>状态</label>
-            <select id="qStatus" onchange="loadRecords()">
-              <option value="">全部状态</option>
-              <option value="1">1-等待中</option>
-              <option value="2">2-处理中</option>
-              <option value="3">3-网关已受理</option>
-              <option value="7">7-回执已送达</option>
-              <option value="8">8-回执未送达</option>
-              <option value="5">5-退避重试中</option>
-              <option value="4">4-发送失败</option>
-              <option value="6">6-已撤回</option>
-            </select>
-          </div>
-          <div style="display:flex;gap:6px;">
-            <button onclick="loadRecords()">🔍 查询</button>
-            <button class="btn-ghost" onclick="resetRecordFilters()">重置</button>
+            <span class="mono" style="color:var(--muted);font-size:11px;" id="trendMeta">采样点: 0</span>
           </div>
         </div>
-        <table>
-          <thead><tr><th>MsgID / TraceID</th><th>渠道 / 接收人 / 主题</th><th>执行供应商</th><th>状态 / 重试</th><th>回执信息</th><th>模拟回执</th></tr></thead>
-          <tbody id="recordTable"></tbody>
-        </table>
+        <div class="chart-wrap" id="trendChartWrap">
+          <div class="empty">正在加载趋势采样点...</div>
+        </div>
       </div>
 
-      <div class="card">
-        <h3>
-          <span>内置上游业务回调接收审计（POST /mock/upstream_callback · 自动校验 HMAC-SHA256 签名）</span>
-          <button class="btn-sm btn-ghost" onclick="clearCallbacks()">清空记录</button>
-        </h3>
-        <table>
-          <thead><tr><th>接收时间</th><th>TraceID</th><th>HMAC 验签</th><th>回调报文 Payload</th></tr></thead>
-          <tbody id="callbackTable"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- ==================== 5. 配额与黑名单 ==================== -->
-    <section id="tab-governance" class="tab-page">
       <div class="grid g-2">
         <div class="card">
-          <h3>全局通道配额配置（Cache-Aside 实时生效）</h3>
-          <div class="form-row">
-            <div class="field">
-              <label>渠道</label>
-              <select id="gqChannel"><option value="1">1-邮件</option><option value="2">2-短信</option><option value="3">3-飞书</option></select>
-            </div>
-            <div class="field"><label>窗口内限额 (num)</label><input id="gqNum" type="number" value="50000" /></div>
-            <div class="field"><label>窗口时长 (ms)</label><input id="gqUnit" type="number" value="1000" /></div>
+          <div class="card-header">
+            <h3>多渠道 60s 实时状态与主备路由</h3>
+            <span class="badge b-blue">LARK / SMS / EMAIL</span>
           </div>
-          <button onclick="saveGlobalQuota()">💾 保存全局配额</button>
-
-          <h3 style="margin-top:20px;">来源方独立配额配置</h3>
-          <div class="form-row">
-            <div class="field"><label>sourceId（可下拉选已有业务方，或直接输入）</label><div id="comboSqSource"></div></div>
-            <div class="field">
-              <label>渠道</label>
-              <select id="sqChannel"><option value="2">2-短信</option><option value="1">1-邮件</option><option value="3">3-飞书</option></select>
-            </div>
-          </div>
-          <div class="form-row">
-            <div class="field"><label>限额 (num)</label><input id="sqNum" type="number" value="30000" /></div>
-            <div class="field"><label>窗口 (ms)</label><input id="sqUnit" type="number" value="1000" /></div>
-          </div>
-          <button class="btn-green" onclick="saveSourceQuota()">💾 保存来源配额</button>
+          <table>
+            <thead>
+              <tr><th>渠道</th><th>当前路由</th><th>成功/失败</th><th>回执率</th><th>均耗时</th><th>熔断/DLQ</th><th>状态</th></tr>
+            </thead>
+            <tbody id="channelTableBody"><tr><td colspan="7" class="empty">加载中...</td></tr></tbody>
+          </table>
         </div>
 
         <div class="card">
-          <h3>Redis Set 实时黑名单管理（O(1) Lua 拦截）</h3>
-          <div class="form-row">
-            <div class="field">
-              <label>类型</label>
-              <select id="blType" onchange="syncBlacklistSuggestions()"><option value="to">接收方黑名单 (to)</option><option value="source">来源方封禁 (source)</option></select>
-            </div>
-            <div class="field">
-              <label>渠道（仅 type=to 时生效）</label>
-              <select id="blChannel"><option value="2">2-短信</option><option value="1">1-邮件</option><option value="3">3-飞书</option></select>
-            </div>
+          <div class="card-header">
+            <h3>分级消费线程池与背压（有界队列 + CallerRunsPolicy）</h3>
+            <span class="badge b-gray" id="timerLeaderBadge">Timer Leader: -</span>
           </div>
-          <div class="form-row">
-            <div class="field"><label>目标值（支持下拉拉取常用目标或手动输入）</label><div id="comboBlValue"></div></div>
-          </div>
-          <div class="form-row">
-            <button class="btn-red" onclick="updateBlacklist(true)">🚫 加入黑名单</button>
-            <button class="btn-green" onclick="updateBlacklist(false)">✅ 移出黑名单</button>
-          </div>
+          <table>
+            <thead>
+              <tr><th>消费池</th><th>活跃/最大</th><th>队列积压/剩余</th><th>近60s CallerRuns</th><th>累计完成</th></tr>
+            </thead>
+            <tbody id="poolTableBody"><tr><td colspan="5" class="empty">加载中...</td></tr></tbody>
+          </table>
         </div>
       </div>
     </section>
 
-    <!-- ==================== 6. 死信工单与重放 ==================== -->
-    <section id="tab-dlq" class="tab-page">
-      <div class="card">
-        <h3>DLQ 死信消息待处理工单（t_msg_dead_letter）</h3>
+    <!-- TAB 2: 维度下钻与消息查询 -->
+    <section class="tab-pane" id="tab-drilldown">
+      <div class="card" style="margin-bottom:16px;">
+        <div class="card-header">
+          <h3>多维实时统计下钻（区分渠道故障 vs 单一业务方/模板异常）</h3>
+          <div style="display:flex;gap:8px;">
+            <select id="dimGroupBy" style="background:#0b1120;color:#f1f5f9;border:1px solid #334155;border-radius:6px;padding:4px 8px;font-size:12px;">
+              <option value="source">按来源方 (source)</option>
+              <option value="template">按模板 (template)</option>
+              <option value="priority">按优先级 (priority)</option>
+              <option value="channel">按渠道 (channel)</option>
+            </select>
+            <select id="dimWindowSec" style="background:#0b1120;color:#f1f5f9;border:1px solid #334155;border-radius:6px;padding:4px 8px;font-size:12px;">
+              <option value="60">近 60s</option>
+              <option value="300" selected>近 300s</option>
+            </select>
+            <button class="btn btn-sm" id="btnQueryDim">查询维度</button>
+          </div>
+        </div>
         <table>
-          <thead><tr><th>MsgID</th><th>来源 / 渠道</th><th>重试次数</th><th>错误码与失败/熔断根因</th><th>创建时间</th><th>操作</th></tr></thead>
-          <tbody id="dlqTable"></tbody>
+          <thead>
+            <tr><th>维度键</th><th>总请求</th><th>成功</th><th>失败</th><th>前置拦截</th><th>均耗时(ms)</th><th>Top 错误码分布</th></tr>
+          </thead>
+          <tbody id="dimTableBody"><tr><td colspan="7" class="empty">点击「查询维度」加载数据</td></tr></tbody>
+        </table>
+      </div>
+
+      <div class="grid g-2">
+        <div class="card">
+          <div class="card-header">
+            <h3>单条消息全生命周期时间线追踪</h3>
+          </div>
+          <div class="form-row">
+            <div class="field">
+              <label>消息 ID (msgId)</label>
+              <input type="text" id="timelineMsgId" placeholder="输入 msgId，或从下方最近记录点击" />
+            </div>
+            <button class="btn" id="btnQueryTimeline">查询时间线</button>
+          </div>
+          <div id="timelineContainer"><div class="empty">暂无轨迹，请输入 msgId 查询</div></div>
+          <div style="margin-top:12px;">
+            <div style="font-size:11px;color:var(--muted);margin-bottom:6px;">最近发送消息（点击 msgId 快速查看时间线）：</div>
+            <div id="recentMsgPills" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3>待处理死信队列（DLQ）与只读 dry-run 预检</h3>
+            <button class="btn btn-sm btn-warn" id="btnDlqDryRun">执行 dry-run 预检</button>
+          </div>
+          <div id="dlqDryRunBox" class="detail-box" style="display:none;margin-bottom:10px;"></div>
+          <table>
+            <thead>
+              <tr><th>msgId</th><th>渠道</th><th>错误摘要</th><th>创建时间</th></tr>
+            </thead>
+            <tbody id="dlqTableBody"><tr><td colspan="4" class="empty">暂无待处理死信</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: 参数调节与审计回滚 -->
+    <section class="tab-pane" id="tab-tuning">
+      <div class="banner-info">
+        所有写操作均受 <strong>X-Ops-Token 鉴权</strong>、<strong>参数范围校验</strong>、<strong>二次确认与影响面提示</strong> 保护，并自动写入 MySQL 审计表 <span class="mono">t_ops_audit_log</span>，支持按审计记录一键回滚至原值。
+      </div>
+
+      <div class="grid g-2">
+        <div class="card">
+          <div class="card-header"><h3>1. 主备渠道路由切换</h3></div>
+          <div class="form-row">
+            <div class="field">
+              <label>目标渠道</label>
+              <select id="tuneRouteChannel">
+                <option value="LARK">LARK (飞书)</option>
+                <option value="SMS">SMS (短信)</option>
+                <option value="EMAIL">EMAIL (邮件)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>首选供应商角色</label>
+              <select id="tuneRouteRole">
+                <option value="PRIMARY">PRIMARY (主通道)</option>
+                <option value="BACKUP">BACKUP (备通道)</option>
+              </select>
+            </div>
+            <button class="btn btn-warn" id="btnSubmitRoute">切换路由</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h3>2. 来源方限流配额调节（禁止为 0）</h3></div>
+          <div class="form-row">
+            <div class="field">
+              <label>来源方 sourceId</label>
+              <input type="text" id="tuneQuotaSource" value="bench-lark" />
+            </div>
+            <div class="field" style="max-width:110px;">
+              <label>渠道</label>
+              <select id="tuneQuotaChannel">
+                <option value="3">3 (LARK)</option>
+                <option value="2">2 (SMS)</option>
+                <option value="1">1 (EMAIL)</option>
+              </select>
+            </div>
+            <div class="field" style="max-width:120px;">
+              <label>配额 num [1..1000000]</label>
+              <input type="number" id="tuneQuotaNum" value="5000" min="1" max="1000000" />
+            </div>
+            <div class="field" style="max-width:110px;">
+              <label>窗口 unit(ms)</label>
+              <input type="number" id="tuneQuotaUnit" value="1000" min="100" max="60000" />
+            </div>
+            <button class="btn" id="btnSubmitQuota">保存配额</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h3>3. 模板上下线与缓存驱逐</h3></div>
+          <div class="form-row">
+            <div class="field">
+              <label>模板 ID</label>
+              <select id="tuneTemplateSelect"></select>
+            </div>
+            <button class="btn btn-success" id="btnTemplateApprove">审核上线</button>
+            <button class="btn btn-danger" id="btnTemplateOffline">下线模板</button>
+            <button class="btn btn-ghost" id="btnEvictTemplateCache">清模板缓存</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h3>4. Redis 黑名单管理</h3></div>
+          <div class="form-row">
+            <div class="field" style="max-width:110px;">
+              <label>维度</label>
+              <select id="tuneBlType">
+                <option value="source">source</option>
+                <option value="to">to</option>
+              </select>
+            </div>
+            <div class="field" style="max-width:100px;">
+              <label>渠道</label>
+              <select id="tuneBlChannel">
+                <option value="3">3 (LARK)</option>
+                <option value="2">2 (SMS)</option>
+                <option value="1">1 (EMAIL)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>目标值</label>
+              <input type="text" id="tuneBlValue" placeholder="sourceId 或接收目标" />
+            </div>
+            <button class="btn btn-danger" id="btnBlAdd">加入黑名单</button>
+            <button class="btn btn-ghost" id="btnBlRemove">移出黑名单</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px;">
+        <div class="card-header">
+          <h3>5. 告警看门狗阈值与防抖冷却期（运行期即时生效 + 可回滚）</h3>
+          <button class="btn btn-sm btn-ghost" id="btnReloadThresholds">重新读取当前值</button>
+        </div>
+        <div class="form-row">
+          <div class="field">
+            <label>回执送达率下限 [0.10..0.99]</label>
+            <input type="number" step="0.05" id="thReceiptMin" />
+          </div>
+          <div class="field">
+            <label>高优 Lag 上限 [5..50000]</label>
+            <input type="number" id="thHighLagMax" />
+          </div>
+          <div class="field">
+            <label>高优 E2E 延迟上限(ms)</label>
+            <input type="number" id="thHighE2eMax" />
+          </div>
+          <div class="field">
+            <label>前置拦截占比阈值 [0.10..0.99]</label>
+            <input type="number" step="0.05" id="thRejectMin" />
+          </div>
+          <div class="field">
+            <label>定时延迟阈值(s)</label>
+            <input type="number" id="thTimerSecMax" />
+          </div>
+          <div class="field">
+            <label>看门狗冷却(ms)</label>
+            <input type="number" id="thCooldownMs" />
+          </div>
+          <button class="btn" id="btnSubmitThresholds">应用阈值</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3>操作审计日志与一键回滚（t_ops_audit_log）</h3>
+          <button class="btn btn-sm btn-ghost" id="btnReloadAudit">刷新审计记录</button>
+        </div>
+        <table>
+          <thead>
+            <tr><th>ID</th><th>时间</th><th>操作人</th><th>动作</th><th>目标</th><th>原值 → 新值</th><th>结果</th><th>回滚</th></tr>
+          </thead>
+          <tbody id="auditTableBody"><tr><td colspan="8" class="empty">加载中...</td></tr></tbody>
         </table>
       </div>
     </section>
 
-    <!-- ==================== 7. 多供应商容灾与故障演练 ==================== -->
-    <section id="tab-failover" class="tab-page">
+    <!-- TAB 4: 告警与 Agent 工单 -->
+    <section class="tab-pane" id="tab-agent">
+      <div class="banner-info">
+        本页只读联动 <span class="mono">agent-msg</span> 展示告警聚合工单、结构化诊断报告、证据引用与执行轨迹。<strong>高危处置审批严格限定在飞书签名卡片内执行，控制台绝不提供绕过 HITL 的审批按钮。</strong>
+      </div>
+
+      <div class="grid g-2">
+        <div class="card">
+          <div class="card-header">
+            <h3>Agent 故障工单列表（点击行查看报告与 Trace）</h3>
+            <button class="btn btn-sm btn-ghost" id="btnReloadAgent">刷新工单</button>
+          </div>
+          <table>
+            <thead>
+              <tr><th>Incident ID</th><th>状态</th><th>影响域</th><th>告警数</th><th>步/工具</th><th>耗时</th></tr>
+            </thead>
+            <tbody id="incidentTableBody"><tr><td colspan="6" class="empty">加载中...</td></tr></tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3>HITL 审批状态只读看板</h3>
+            <span class="badge b-purple">仅飞书卡片可审批</span>
+          </div>
+          <table>
+            <thead>
+              <tr><th>Approval ID</th><th>工单</th><th>高危工具</th><th>状态</th><th>审批人</th></tr>
+            </thead>
+            <tbody id="approvalTableBody"><tr><td colspan="5" class="empty">暂无审批单</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px;" id="incidentDetailCard">
+        <div class="card-header">
+          <h3>诊断报告详情与证据校验（<span class="mono" id="selectedIncTitle">请选择上方工单</span>）</h3>
+          <span class="badge b-gray" id="selectedIncStatus">-</span>
+        </div>
+        <div id="incidentReportBox"><div class="empty">点击任意 Agent 工单查看根因、置信度、证据编号、影响范围、处置验证与全步骤 Trace</div></div>
+      </div>
+
       <div class="card">
-        <h3>多供应商主备架构 & 运行时故障/慢调用注入演练台</h3>
-        <p style="color:var(--muted); margin-bottom:14px; font-size:13px;">
-          演练示例：① 打开 <strong style="color:#fff">EMAIL_QQ_PRIMARY</strong> 的「强制故障」，再去发送邮件，系统将自动无缝切换至备用邮箱 <strong style="color:#34d399">EMAIL_QQ_BACKUP</strong> 完成真实发送；② 同时对主备 SMS 注入故障并连续发 10 条短信，即可现场触发 <strong style="color:#fbbf24">Sentinel 异常比例熔断 + 真实飞书告警 + 阶梯退避 + DLQ</strong>！
-        </p>
+        <div class="card-header">
+          <h3>近 30 条看门狗与飞书卡片通知历史</h3>
+        </div>
         <table>
-          <thead><tr><th>渠道</th><th>供应商标识</th><th>角色 / 配置信息</th><th>当前故障注入状态</th><th>演练控制</th></tr></thead>
-          <tbody id="providerTable"></tbody>
+          <thead>
+            <tr><th>时间</th><th>级别</th><th>标题</th><th>详情摘要</th></tr>
+          </thead>
+          <tbody id="alertTableBody"><tr><td colspan="4" class="empty">暂无告警记录</td></tr></tbody>
         </table>
+      </div>
+    </section>
+
+    <!-- TAB 5: 故障注入演练（仅开发环境展示） -->
+    <section class="tab-pane" id="tab-fault">
+      <div class="banner-dev">
+        <strong>⚠ 开发 / 演示环境专属故障演练面板</strong>：当前实例已开启 <span class="mono">fault-injection-enabled=true</span>。生产环境关闭该开关后，前端隐藏本面板且后端全部 <span class="mono">/msg/ops/fault*</span> 与 <span class="mono">/msg/ops/eval/*</span> 接口强制返回 403。
+      </div>
+
+      <div class="grid g-2">
+        <div class="card">
+          <div class="card-header">
+            <h3>一键注入飞书（LARK）典型演练场景</h3>
+            <button class="btn btn-sm btn-success" id="btnEvalReset">一键重置全部演练状态</button>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+            <button class="btn btn-warn" id="btnPresetLarkSlow">场景1: 飞书主通道慢调用(2200ms)</button>
+            <button class="btn btn-danger" id="btnPresetLarkDualFail">场景2: 飞书主备双通道强制失败</button>
+            <button class="btn btn-warn" id="btnPresetLarkSilent">场景3: 飞书静默丢回执(假成功)</button>
+            <button class="btn btn-danger" id="btnPresetDirtyCache">场景4: 注入模板脏缓存(OFFLINE)</button>
+            <button class="btn btn-warn" id="btnPresetTimerPause">场景5: 暂停定时调度扫描</button>
+          </div>
+          <div class="form-row">
+            <div class="field">
+              <label>发送测试飞书流量（模板 ID）</label>
+              <input type="text" id="faultSampleTpl" value="tpl_lark_bench" />
+            </div>
+            <div class="field" style="max-width:100px;">
+              <label>条数</label>
+              <input type="number" id="faultSampleCount" value="15" min="1" max="100" />
+            </div>
+            <button class="btn" id="btnSendSampleLark">发送测试飞书消息</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h3>当前生效的故障注入规则</h3></div>
+          <pre class="mono" id="faultRulesPre" style="background:#0b1120;padding:12px;border-radius:8px;overflow:auto;max-height:220px;">{}</pre>
+        </div>
       </div>
     </section>
   </main>
 
-  <div id="toast" class="toast"></div>
-
-  <script>
-    let currentTab = 'dashboard';
-    let cachedTemplates = [];
-    let cachedRecordsPool = [];
-    let cachedBatchesPool = [];
-    const combos = {};
-
-    const STATUS_META = {
-      1: ['等待中', 'b-yellow'],
-      2: ['处理中', 'b-blue'],
-      3: ['网关已受理', 'b-green'],
-      4: ['发送失败', 'b-red'],
-      5: ['退避重试中', 'b-purple'],
-      6: ['已撤回', 'b-gray'],
-      7: ['回执已送达', 'b-green'],
-      8: ['回执未送达', 'b-red']
-    };
-    const TPL_STATUS = {
-      1: ['待审核', 'b-yellow'],
-      2: ['已生效', 'b-green'],
-      3: ['已驳回', 'b-red'],
-      4: ['已下线', 'b-gray']
-    };
-    const CH_NAME = { 1: '邮件 (EMAIL)', 2: '短信 (SMS)', 3: '飞书 (LARK)' };
-    const CH_BADGE = { 1: 'b-blue', 2: 'b-purple', 3: 'b-green' };
-
-    const COMMON_RECIPIENTS = [
-      { value: '3359658799@qq.com', label: '3359658799@qq.com', sub: '备用 QQ 邮箱（接收主邮箱发信 / 互发测试）', tag: 'EMAIL', tagCls: 'b-blue' },
-      { value: '519470148@qq.com', label: '519470148@qq.com', sub: '主 QQ 邮箱（接收备用邮箱容灾发信 / 互发测试）', tag: 'EMAIL', tagCls: 'b-blue' },
-      { value: 'default', label: 'default', sub: '默认已签名的飞书自定义机器人测试群 Webhook', tag: 'LARK', tagCls: 'b-green' },
-      { value: '13800138000', label: '13800138000', sub: '仿真运营商短信测试手机号（自动回执 + 回调）', tag: 'SMS', tagCls: 'b-purple' }
-    ];
-
-    // 针对真实电商营销 & 数据库运维模板的智能业务示例数据
-    const SMART_VAR_SAMPLES = {
-      user_name: '林星河',
-      vip_level: '黑金VIP会员',
-      campaign_name: '双12年终超级品牌日',
-      product_name: 'MacBook Pro M4 定制版 32G',
-      origin_price: '16999',
-      promo_price: '14999',
-      coupon_code: 'VIP2026DEC',
-      coupon_amount: '500',
-      remain_hours: '4',
-      landing_url: 'https://mall.example.com/flash/20261212',
-      coupon_name: '年终满减神券',
-      threshold_amount: '1999',
-      expire_time: '2026-12-12 23:59:59',
-      recommend_item: '索尼 WH-1000XM6 旗舰降噪耳机',
-      use_url: 'https://mall.example.com/coupons',
-      shop_name: '星辰数码官方旗舰店',
-      order_id: 'EC20261211988168',
-      quantity: '2',
-      pay_amount: '28998.00',
-      discount_amount: '1000.00',
-      pay_channel: '支付宝免密极速付',
-      warehouse: '华东昆山智能保税仓',
-      drop_amount: '300',
-      reserve_mins: '30',
-      gift_points: '2000',
-      gift_coupon: '满500减150生日券',
-      expire_date: '2026-12-31',
-      db_instance: 'mysql-prod-order-01',
-      env: 'PROD-华东1',
-      schema_name: 'ecom_trade',
-      table_name: 't_order_detail',
-      exec_time_ms: '3842',
-      rows_examined: '1284500',
-      sql_digest: 'SELECT * FROM t_order_detail WHERE buyer_nick LIKE "%vip%" ORDER BY create_time DESC',
-      owner: 'DBA-张工',
-      dashboard_url: 'http://localhost:8082/',
-      cluster_name: 'prod-trade-mysql-cluster',
-      master_host: '10.20.1.11:3306',
-      slave_host: '10.20.1.12:3306',
-      lag_seconds: '47',
-      threshold_seconds: '10',
-      io_running: 'Yes',
-      sql_running: 'Yes',
-      action_hint: '已自动降权只读从库流量，请排查批量对账大事务',
-      report_date: '2026-12-11',
-      active_conns: '312',
-      max_conns: '500',
-      usage_pct: '62.4',
-      slow_sql_count: '18',
-      deadlock_count: '1',
-      buffer_hit_rate: '99.64',
-      disk_used_gb: '428',
-      disk_total_gb: '1024',
-      report_url: 'http://localhost:8082/',
-      backup_type: '每日全量物理',
-      backup_tool: 'Percona XtraBackup 8.0',
-      backup_status: 'SUCCESS（校验通过）',
-      duration_sec: '214',
-      backup_size_gb: '86.4',
-      oss_path: 'oss://dba-backup-prod/mysql-order-01/20261211_full.xbstream',
-      binlog_pos: 'mysql-bin.000482:94812034',
-      old_master: '10.20.1.11',
-      new_master: '10.20.1.12',
-      switch_sec: '3.2',
-      oncall_user: 'DBA-李明',
-      code: '668899'
-    };
-
-    function escHtml(s) {
-      return String(s == null ? '' : s)
-        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-    }
-
-    function highlightText(text, query) {
-      const safe = escHtml(text);
-      if (!query) return safe;
-      const escapedQ = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      try {
-        return safe.replace(new RegExp('(' + escapedQ + ')', 'ig'), '<mark class="hl">$1</mark>');
-      } catch (e) {
-        return safe;
-      }
-    }
-
-    function debounce(fn, wait) {
-      let t;
-      return (...args) => {
-        clearTimeout(t);
-        t = setTimeout(() => fn(...args), wait);
-      };
-    }
-
-    /**
-     * 通用「下拉实时拉取 + 输入模糊匹配」组合框组件
-     * 支持：聚焦/点击即拉取候选列表、键盘输入实时过滤并高亮、自由输入任意值、上下方向键导航、回车确认、防抖实时检索回调
-     */
-    class ComboSearch {
-      constructor(containerId, opts = {}) {
-        this.container = document.getElementById(containerId);
-        this.opts = Object.assign({
-          placeholder: '输入关键字匹配，或点击下拉选择...',
-          emptyText: '无匹配候选项（可直接按当前输入值检索/提交）',
-          valueMode: 'value', // 'value' | 'label'
-          allowFreeInput: true,
-          headerLabel: '实时候选列表',
-          onSelect: null,
-          onInputDebounced: null,
-          onFocusPull: null
-        }, opts);
-        this.items = [];
-        this.filtered = [];
-        this.selectedValue = '';
-        this.activeIdx = -1;
-        this.isOpen = false;
-        this.renderShell();
-        this.bindEvents();
-      }
-
-      renderShell() {
-        this.container.innerHTML = `
-          <div class="combo-wrap">
-            <input type="text" class="combo-input" autocomplete="off" placeholder="${escHtml(this.opts.placeholder)}" />
-            <div class="combo-actions">
-              <button type="button" class="combo-btn combo-clear" title="清空" style="display:none;">×</button>
-              <button type="button" class="combo-btn combo-toggle" title="展开/拉取候选">▾</button>
-            </div>
-            <div class="combo-menu"></div>
-          </div>`;
-        this.wrap = this.container.querySelector('.combo-wrap');
-        this.input = this.container.querySelector('.combo-input');
-        this.clearBtn = this.container.querySelector('.combo-clear');
-        this.toggleBtn = this.container.querySelector('.combo-toggle');
-        this.menu = this.container.querySelector('.combo-menu');
-      }
-
-      bindEvents() {
-        const debouncedInput = debounce((val) => {
-          if (this.opts.onInputDebounced) this.opts.onInputDebounced(val);
-        }, 280);
-
-        this.input.addEventListener('focus', async () => {
-          if (this.opts.onFocusPull) {
-            await this.opts.onFocusPull();
-          }
-          this.open();
-        });
-
-        this.input.addEventListener('input', () => {
-          const val = this.input.value;
-          this.selectedValue = val;
-          this.updateClearBtn();
-          this.filterAndRender(val);
-          this.open(false);
-          debouncedInput(val.trim());
-        });
-
-        this.input.addEventListener('keydown', (e) => {
-          if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            if (!this.isOpen) this.open();
-            if (this.filtered.length) {
-              this.activeIdx = (this.activeIdx + 1) % this.filtered.length;
-              this.renderMenu();
-            }
-          } else if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            if (this.filtered.length) {
-              this.activeIdx = (this.activeIdx - 1 + this.filtered.length) % this.filtered.length;
-              this.renderMenu();
-            }
-          } else if (e.key === 'Enter') {
-            e.preventDefault();
-            if (this.isOpen && this.activeIdx >= 0 && this.filtered[this.activeIdx]) {
-              this.pick(this.filtered[this.activeIdx]);
-            } else {
-              this.close();
-              if (this.opts.onInputDebounced) this.opts.onInputDebounced(this.getValue());
-            }
-          } else if (e.key === 'Escape') {
-            this.close();
-          }
-        });
-
-        this.toggleBtn.addEventListener('mousedown', async (e) => {
-          e.preventDefault();
-          if (this.isOpen) {
-            this.close();
-          } else {
-            this.input.focus();
-            if (this.opts.onFocusPull) await this.opts.onFocusPull();
-            // 点击展开按钮时展示全部候选项（不被当前选中值过滤死）
-            this.filtered = this.items.slice();
-            this.activeIdx = -1;
-            this.open(true);
-          }
-        });
-
-        this.clearBtn.addEventListener('mousedown', (e) => {
-          e.preventDefault();
-          this.setValue('', '', false);
-          this.filtered = this.items.slice();
-          this.input.focus();
-          this.renderMenu();
-          if (this.opts.onInputDebounced) this.opts.onInputDebounced('');
-          if (this.opts.onSelect) this.opts.onSelect(null);
-        });
-
-        document.addEventListener('mousedown', (e) => {
-          if (!this.wrap.contains(e.target)) {
-            this.close();
-          }
-        });
-      }
-
-      setItems(items) {
-        this.items = Array.isArray(items) ? items : [];
-        this.filterAndRender(this.isOpen ? this.input.value : '');
-      }
-
-      setValue(value, displayText, triggerSelect = false) {
-        this.selectedValue = value == null ? '' : String(value);
-        this.input.value = displayText != null ? String(displayText) : this.selectedValue;
-        this.updateClearBtn();
-        if (triggerSelect && this.opts.onSelect) {
-          const found = this.items.find(i => i.value === this.selectedValue);
-          this.opts.onSelect(found || { value: this.selectedValue, label: this.input.value });
-        }
-      }
-
-      getValue() {
-        const raw = this.input.value.trim();
-        if (!raw) return '';
-        // 如果输入文本与当前已选中项的展示文本一致，返回实际 value（如 templateId）
-        const exactByLabel = this.items.find(i => i.displayText === raw || i.label === raw || i.value === raw);
-        if (exactByLabel) return exactByLabel.value;
-        return this.opts.allowFreeInput ? raw : (this.selectedValue || raw);
-      }
-
-      updateClearBtn() {
-        this.clearBtn.style.display = this.input.value ? 'inline-block' : 'none';
-      }
-
-      filterAndRender(query) {
-        const q = (query || '').trim().toLowerCase();
-        if (!q) {
-          this.filtered = this.items.slice();
-        } else {
-          this.filtered = this.items.filter(item => {
-            const haystack = `${item.value || ''} ${item.label || ''} ${item.sub || ''} ${item.searchText || ''} ${item.tag || ''}`.toLowerCase();
-            return haystack.includes(q);
-          });
-        }
-        this.activeIdx = this.filtered.length ? 0 : -1;
-        this.renderMenu(q);
-      }
-
-      open(showAllIfExact = true) {
-        const cur = this.input.value.trim();
-        if (showAllIfExact && this.items.some(i => i.displayText === cur || i.value === cur)) {
-          this.filtered = this.items.slice();
-          this.activeIdx = -1;
-        } else {
-          this.filterAndRender(cur);
-        }
-        this.renderMenu(cur && !this.items.some(i => i.displayText === cur) ? cur : '');
-        this.menu.classList.add('open');
-        this.isOpen = true;
-      }
-
-      close() {
-        this.menu.classList.remove('open');
-        this.isOpen = false;
-      }
-
-      pick(item) {
-        this.selectedValue = item.value;
-        this.input.value = item.displayText != null ? item.displayText : item.value;
-        this.updateClearBtn();
-        this.close();
-        if (this.opts.onSelect) this.opts.onSelect(item);
-      }
-
-      renderMenu(highlightQuery = '') {
-        const q = highlightQuery || '';
-        const head = `<div class="combo-header"><span>${escHtml(this.opts.headerLabel)}（匹配 ${this.filtered.length} / ${this.items.length}）</span><span>↑↓选择 · Enter确认</span></div>`;
-        if (!this.filtered.length) {
-          this.menu.innerHTML = head + `<div class="combo-empty">${escHtml(this.opts.emptyText)}</div>`;
-          return;
-        }
-        const rows = this.filtered.slice(0, 60).map((item, idx) => `
-          <div class="combo-item ${idx === this.activeIdx ? 'active' : ''}" data-idx="${idx}">
-            <div class="combo-item-title">
-              <span>${highlightText(item.label || item.value, q)}</span>
-              ${item.tag ? `<span class="badge ${item.tagCls || 'b-gray'}">${escHtml(item.tag)}</span>` : ''}
-            </div>
-            ${item.sub ? `<div class="combo-item-sub">${highlightText(item.sub, q)}</div>` : ''}
-          </div>
-        `).join('');
-        this.menu.innerHTML = head + rows;
-        this.menu.querySelectorAll('.combo-item').forEach(el => {
-          el.addEventListener('mousedown', (e) => {
-            e.preventDefault();
-            const i = Number(el.getAttribute('data-idx'));
-            if (this.filtered[i]) this.pick(this.filtered[i]);
-          });
-        });
-      }
-    }
-
-    function toast(msg, isErr = false) {
-      const el = document.getElementById('toast');
-      el.style.borderColor = isErr ? '#ef4444' : '#3b82f6';
-      el.innerText = msg;
-      el.style.display = 'block';
-      clearTimeout(window._t);
-      window._t = setTimeout(() => el.style.display = 'none', 3800);
-    }
-
-    async function api(url, opts = {}) {
-      const res = await fetch(url, opts);
-      const data = await res.json();
-      if (data.code !== 0) throw new Error(data.message || ('错误码 ' + data.code));
-      return data.data;
-    }
-
-    function initCombos() {
-      combos.sendTpl = new ComboSearch('comboSendTpl', {
-        placeholder: '点击下拉选模板，或输入“电商 / 数据库 / 飞书 / 邮件”检索...',
-        headerLabel: '已生效模板（支持按名称/ID/来源/渠道匹配）',
-        onFocusPull: () => loadTemplateOptions(false),
-        onSelect: (item) => { if (item && item.value) onSelectSendTpl(item.value); }
-      });
-
-      combos.sendTo = new ComboSearch('comboSendTo', {
-        placeholder: '选择常用邮箱/飞书/手机号，或直接输入接收方...',
-        headerLabel: '常用接收方（支持自由输入）',
-        onSelect: () => {}
-      });
-      combos.sendTo.setItems(COMMON_RECIPIENTS);
-
-      combos.batchTpl = new ComboSearch('comboBatchTpl', {
-        placeholder: '输入关键词匹配批量群发模板...',
-        headerLabel: '已生效模板（批量群发）',
-        onFocusPull: () => loadTemplateOptions(false),
-        onSelect: (item) => { if (item && item.value) onSelectBatchTpl(item.value); }
-      });
-
-      combos.previewTpl = new ComboSearch('comboPreviewTpl', {
-        placeholder: '下拉选择或输入模板名称 / ID 预览...',
-        headerLabel: '全部消息模板（含待审核与已生效）',
-        onFocusPull: () => loadTemplates(false),
-        onSelect: (item) => { if (item && item.value) fillPreview(item.value); }
-      });
-
-      combos.tplSource = new ComboSearch('comboTplSource', {
-        placeholder: '选择已有 sourceId 或输入新来源标识',
-        headerLabel: '业务来源方 sourceId'
-      });
-
-      combos.sqSource = new ComboSearch('comboSqSource', {
-        placeholder: '选择已有 sourceId 或输入新业务来源',
-        headerLabel: '业务来源方 sourceId'
-      });
-
-      combos.blValue = new ComboSearch('comboBlValue', {
-        placeholder: '输入或下拉选择手机号 / 邮箱 / sourceId',
-        headerLabel: '常用黑名单目标值'
-      });
-
-      combos.qMsgId = new ComboSearch('comboQMsgId', {
-        placeholder: '下拉拉取近期 MsgID / 输入片段模糊匹配',
-        headerLabel: '近期消息 MsgID（实时拉取）',
-        onFocusPull: () => pullRecordSuggestions(),
-        onSelect: () => loadRecords(),
-        onInputDebounced: () => loadRecords()
-      });
-
-      combos.qTraceId = new ComboSearch('comboQTraceId', {
-        placeholder: '下拉拉取近期 TraceID / 输入片段模糊匹配',
-        headerLabel: '近期链路 TraceID（实时拉取）',
-        onFocusPull: () => pullRecordSuggestions(),
-        onSelect: () => loadRecords(),
-        onInputDebounced: () => loadRecords()
-      });
-
-      combos.qBatchId = new ComboSearch('comboQBatchId', {
-        placeholder: '下拉拉取近期 BatchID / 输入片段模糊匹配',
-        headerLabel: '近期批量任务 BatchID（实时拉取）',
-        onFocusPull: () => pullRecordSuggestions(),
-        onSelect: () => loadRecords(),
-        onInputDebounced: () => loadRecords()
-      });
-    }
-
-    function switchTab(tab, el) {
-      currentTab = tab;
-      document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
-      if (el) el.classList.add('active');
-      document.querySelectorAll('.tab-page').forEach(p => p.classList.remove('active'));
-      document.getElementById('tab-' + tab).classList.add('active');
-      const titles = {
-        dashboard: '📊 系统实时监控总览与告警',
-        send: '🚀 消息单发、批量群发与定时撤回台',
-        templates: '📝 模板审核工作流与在线预览',
-        records: '🔍 全链路消息轨迹、运营商回执与上游回调',
-        governance: '🛡️ 两级配额配置与 Redis 黑名单治理',
-        dlq: '☠️ DLQ 死信工单与人工一键重放',
-        failover: '⚡ 多供应商主备容灾与故障注入演练'
-      };
-      document.getElementById('pageTitle').innerText = titles[tab];
-      refreshCurrent();
-    }
-
-    function refreshCurrent() {
-      if (currentTab === 'dashboard') loadDashboard();
-      else if (currentTab === 'send') { loadTemplateOptions(true); loadBatches(); loadTimers(); }
-      else if (currentTab === 'templates') loadTemplates(true);
-      else if (currentTab === 'records') { pullRecordSuggestions(); loadRecords(); loadCallbacks(); }
-      else if (currentTab === 'governance') { loadTemplateOptions(false); syncBlacklistSuggestions(); }
-      else if (currentTab === 'dlq') loadDlq();
-      else if (currentTab === 'failover') loadDashboard();
-    }
-
-    function buildSmartSampleVars(tpl) {
-      const vars = {};
-      const combined = `${tpl.subject || ''} ${tpl.content || ''}`;
-      const re = /\$\{([a-zA-Z0-9_.\-]+)\}/g;
-      let m;
-      while ((m = re.exec(combined)) !== null) {
-        const key = m[1];
-        vars[key] = SMART_VAR_SAMPLES[key] || ('示例_' + key);
-      }
-      return vars;
-    }
-
-    function syncSourceCombos() {
-      const sourceSet = new Set(['ecom-marketing', 'ecom-order', 'dba-monitor', 'db-backup', 'bench-email', 'bench-lark', 'bench-sms', 'order-svc']);
-      cachedTemplates.forEach(t => { if (t.sourceId) sourceSet.add(t.sourceId); });
-      const items = Array.from(sourceSet).map(s => {
-        const cnt = cachedTemplates.filter(t => t.sourceId === s).length;
-        return { value: s, label: s, displayText: s, sub: cnt > 0 ? `已关联 ${cnt} 个模板` : '预设业务来源', tag: cnt > 0 ? `${cnt} 模板` : 'SOURCE', tagCls: 'b-blue' };
-      });
-      combos.tplSource.setItems(items);
-      combos.sqSource.setItems(items);
-      if (!combos.tplSource.getValue()) combos.tplSource.setValue('ecom-marketing', 'ecom-marketing');
-      if (!combos.sqSource.getValue()) combos.sqSource.setValue('ecom-marketing', 'ecom-marketing');
-      syncBlacklistSuggestions();
-    }
-
-    function syncBlacklistSuggestions() {
-      const type = document.getElementById('blType') ? document.getElementById('blType').value : 'to';
-      if (type === 'source') {
-        combos.blValue.setItems(combos.sqSource.items);
-      } else {
-        combos.blValue.setItems(COMMON_RECIPIENTS);
-      }
-    }
-
-    async function loadDashboard() {
-      try {
-        const d = await api('/msg/ops/dashboard');
-        const node = d.node || {};
-        document.getElementById('nodeBadge').innerText =
-          `WorkerId=${node.snowflakeWorkerId} · ${node.timerLeader ? 'Leader(主)' : 'Standby(备)'}`;
-        document.getElementById('stWorker').innerText = 'Worker #' + node.snowflakeWorkerId;
-        document.getElementById('stLeader').innerText =
-          `定时调度: ${node.timerLeader ? '主节点 Leader' : '备节点 Standby'} | SMS=${node.smsMode}`;
-        document.getElementById('stCold').innerText = node.coldArchiveCount || 0;
-
-        const stMap = {};
-        (d.dbStatusStats || []).forEach(r => stMap[r.status] = Number(r.cnt));
-        const okCnt = (stMap[3] || 0) + (stMap[7] || 0);
-        document.getElementById('stSucceed').innerText = okCnt.toLocaleString();
-        document.getElementById('stDelivered').innerText = `其中运营商回执确认送达: ${(stMap[7] || 0).toLocaleString()}`;
-        document.getElementById('stPending').innerText = ((stMap[1] || 0) + (stMap[5] || 0)).toLocaleString();
-        document.getElementById('stFailInfo').innerText =
-          `失败/未达: ${(stMap[4] || 0) + (stMap[8] || 0)} | 已撤回: ${stMap[6] || 0}`;
-
-        const chHtml = Object.entries(d.channelMetrics || {}).map(([ch, m]) => `
-          <div class="card">
-            <h3><span>${ch} 渠道健康度</span><span class="badge ${m.sentinelBlocked > 0 ? 'b-red' : 'b-green'}">成功率 ${m.successRate}%</span></h3>
-            <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
-              <div><div class="stat-num" style="font-size:22px;">${m.success}</div><div class="stat-sub">推送成功</div></div>
-              <div><div class="stat-num" style="font-size:22px;color:var(--danger)">${m.failed}</div><div class="stat-sub">失败异常</div></div>
-              <div><div class="stat-num" style="font-size:22px;color:var(--warn)">${m.sentinelBlocked}</div><div class="stat-sub">熔断拦截</div></div>
-              <div><div class="stat-num" style="font-size:22px;color:#60a5fa">${m.avgLatencyMs}ms</div><div class="stat-sub">平均耗时</div></div>
-            </div>
-            <div class="stat-sub">回执已达: ${m.receiptDelivered} | 未达: ${m.receiptUndelivered} | 死信: ${m.dlq}</div>
-          </div>
-        `).join('');
-        document.getElementById('channelCards').innerHTML = chHtml;
-
-        document.getElementById('poolTable').innerHTML = Object.entries(d.threadPools || {}).map(([k, p]) => {
-          const cap = (p.queueSize || 0) + (p.queueRemaining || 0);
-          const pct = cap > 0 ? Math.round((p.queueSize / cap) * 100) : 0;
-          return `<tr>
-            <td><strong>${k.toUpperCase()}</strong></td>
-            <td>${p.corePoolSize} / ${p.maxPoolSize}</td>
-            <td>${p.activeCount} / ${p.poolSize}</td>
-            <td>${p.queueSize} / ${cap}<div class="progress"><div class="progress-bar" style="width:${pct}%"></div></div></td>
-            <td>${p.completedTaskCount}</td>
-          </tr>`;
-        }).join('');
-
-        const alerts = d.recentAlerts || [];
-        document.getElementById('alertTable').innerHTML = alerts.length ? alerts.slice(0, 8).map(a => `
-          <tr>
-            <td class="mono">${escHtml(a.timeStr)}</td>
-            <td><span class="badge ${a.level === 'CRITICAL' ? 'b-red' : a.level === 'HIGH' ? 'b-yellow' : 'b-blue'}">${escHtml(a.level)}</span></td>
-            <td><strong>${escHtml(a.title)}</strong><div class="stat-sub">${escHtml(a.content)}</div></td>
-            <td>${a.deliveredToFeishu ? '<span class="badge b-green">已送达飞书</span>' : '<span class="badge b-gray">本地记录</span>'}</td>
-          </tr>`).join('') : '<tr><td colspan="4" style="color:var(--muted);text-align:center;">暂无告警事件，系统健康运行中</td></tr>';
-
-        const rules = d.faultRules || {};
-        const provRows = [];
-        Object.entries(d.providers || {}).forEach(([ch, arr]) => {
-          arr.forEach(p => {
-            const r = rules[p.provider];
-            const stateBadge = r && r.forceFail
-              ? '<span class="badge b-red">已注入强制故障</span>'
-              : (r && r.latencyMs > 0 ? `<span class="badge b-yellow">已注入慢调用 ${r.latencyMs}ms</span>` : '<span class="badge b-green">正常健康</span>');
-            provRows.push(`<tr>
-              <td><strong>${escHtml(ch)}</strong></td>
-              <td class="mono">${escHtml(p.provider)}</td>
-              <td><span class="badge ${p.role === 'PRIMARY' ? 'b-blue' : 'b-purple'}">${escHtml(p.role)}</span> ${escHtml(p.account || p.mode || (p.signed ? 'HMAC已启用' : ''))}</td>
-              <td>${stateBadge}</td>
-              <td style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button class="btn-sm btn-red" onclick="setFault('${p.provider}', true, 0)">注入故障</button>
-                <button class="btn-sm btn-warn" onclick="setFault('${p.provider}', false, 2000)">注入2s慢调用</button>
-                <button class="btn-sm btn-green" onclick="setFault('${p.provider}', false, 0)">恢复正常</button>
-              </td>
-            </tr>`);
-          });
-        });
-        document.getElementById('providerTable').innerHTML = provRows.join('');
-      } catch (e) { toast('加载看板失败: ' + e.message, true); }
-    }
-
-    async function setFault(provider, forceFail, latencyMs) {
-      try {
-        await api(`/msg/ops/fault?provider=${encodeURIComponent(provider)}&forceFail=${forceFail}&latencyMs=${latencyMs}`, { method: 'POST' });
-        toast(`已更新 ${provider} 演练规则`);
-        loadDashboard();
-      } catch (e) { toast(e.message, true); }
-    }
-
-    async function sendTestAlert() {
-      try {
-        await api('/msg/ops/alert/test?message=' + encodeURIComponent('来自 MsgCenter Web 控制台的实时飞书告警测试！'), { method: 'POST' });
-        toast('已发送真实飞书告警，请查看您的飞书测试群！');
-        setTimeout(loadDashboard, 1200);
-      } catch (e) { toast(e.message, true); }
-    }
-
-    async function runArchive() {
-      const days = document.getElementById('archiveDays').value || 30;
-      try {
-        const res = await api(`/msg/ops/archive/run?retentionDays=${days}`, { method: 'POST' });
-        toast(`归档完成: 迁入冷表=${res.copiedToCold || 0}, 清理热表=${res.deletedFromHot || 0}, 清理定时=${res.purgedTimers || 0}`);
-        loadDashboard();
-      } catch (e) { toast(e.message, true); }
-    }
-
-    function toTemplateComboItem(t) {
-      return {
-        value: t.templateId,
-        label: t.name,
-        displayText: `[${CH_NAME[t.channel] || t.channel}] ${t.name} (${t.templateId})`,
-        sub: `${t.templateId} · 来源:${t.sourceId} · 主题:${t.subject}`,
-        searchText: `${t.templateId} ${t.name} ${t.sourceId} ${t.subject} ${t.content} ${CH_NAME[t.channel] || ''}`,
-        tag: CH_NAME[t.channel] || String(t.channel),
-        tagCls: CH_BADGE[t.channel] || 'b-gray'
-      };
-    }
-
-    async function loadTemplateOptions(initDefault = true) {
-      try {
-        cachedTemplates = await api('/msg/template/list?limit=200');
-        const activeList = cachedTemplates.filter(t => t.status === 2);
-        const comboItems = activeList.map(toTemplateComboItem);
-        combos.sendTpl.setItems(comboItems);
-        combos.batchTpl.setItems(comboItems);
-        combos.previewTpl.setItems(cachedTemplates.map(toTemplateComboItem));
-        syncSourceCombos();
-
-        if (initDefault && activeList.length) {
-          if (!combos.sendTpl.getValue()) {
-            const preferred = activeList.find(t => t.templateId === 'tpl_ecom_flash_sale_email') || activeList[0];
-            combos.sendTpl.setValue(preferred.templateId, toTemplateComboItem(preferred).displayText);
-            onSelectSendTpl(preferred.templateId);
-          }
-          if (!combos.batchTpl.getValue()) {
-            const preferredBatch = activeList.find(t => t.templateId === 'tpl_ecom_cart_abandon_sms') || activeList[0];
-            combos.batchTpl.setValue(preferredBatch.templateId, toTemplateComboItem(preferredBatch).displayText);
-            onSelectBatchTpl(preferredBatch.templateId);
-          }
-        }
-      } catch (e) { toast(e.message, true); }
-    }
-
-    function onSelectSendTpl(templateId) {
-      const id = templateId || combos.sendTpl.getValue();
-      const tpl = cachedTemplates.find(t => t.templateId === id);
-      if (!tpl) return;
-      const vars = buildSmartSampleVars(tpl);
-      document.getElementById('sendTplData').value = JSON.stringify(vars, null, 2);
-      if (tpl.channel === 3) combos.sendTo.setValue('default', 'default');
-      else if (tpl.channel === 1) combos.sendTo.setValue('3359658799@qq.com', '3359658799@qq.com');
-      else combos.sendTo.setValue('13800138000', '13800138000');
-    }
-
-    function onSelectBatchTpl(templateId) {
-      const id = templateId || combos.batchTpl.getValue();
-      const tpl = cachedTemplates.find(t => t.templateId === id);
-      if (!tpl) return;
-      const vars = buildSmartSampleVars(tpl);
-      document.getElementById('batchCommonData').value = JSON.stringify(vars);
-      if (tpl.channel === 1) {
-        document.getElementById('batchRecipients').value = '3359658799@qq.com\n519470148@qq.com';
-      } else if (tpl.channel === 3) {
-        document.getElementById('batchRecipients').value = 'default';
-      } else {
-        document.getElementById('batchRecipients').value = '13800000001\n13800000002\n13800000003';
-      }
-    }
-
-    async function doSingleSend() {
-      try {
-        const delaySec = Number(document.getElementById('sendDelaySec').value || 0);
-        const body = {
-          templateId: combos.sendTpl.getValue(),
-          to: combos.sendTo.getValue(),
-          priority: Number(document.getElementById('sendPriority').value),
-          templateData: JSON.parse(document.getElementById('sendTplData').value || '{}'),
-          notifyUrl: document.getElementById('sendNotifyUrl').value.trim() || null,
-          sendTimestamp: delaySec > 0 ? (Date.now() + delaySec * 1000) : null
-        };
-        const msgId = await api('/msg/send_msg', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
-        });
-        const box = document.getElementById('sendResultBox');
-        box.style.display = 'block';
-        box.innerText = `✅ 提交成功！MsgID = ${msgId}\n提示：可前往【轨迹/回执/回调】页查看实时状态、实际执行供应商及 HMAC 回调日志。`;
-        toast('发送请求已受理，MsgID=' + msgId);
-        if (delaySec > 0) loadTimers();
-      } catch (e) { toast('发送失败: ' + e.message, true); }
-    }
-
-    async function doBatchSend() {
-      try {
-        const lines = document.getElementById('batchRecipients').value.split('\n').map(s => s.trim()).filter(Boolean);
-        const body = {
-          templateId: combos.batchTpl.getValue(),
-          priority: Number(document.getElementById('batchPriority').value),
-          commonTemplateData: JSON.parse(document.getElementById('batchCommonData').value || '{}'),
-          notifyUrl: 'http://127.0.0.1:8082/mock/upstream_callback',
-          recipients: lines.map(to => ({ to }))
-        };
-        const task = await api('/msg/batch_send', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
-        });
-        toast(`批量任务已创建: ${task.batchId}（共 ${task.totalCount} 条）`);
-        setTimeout(loadBatches, 800);
-      } catch (e) { toast('批量发送失败: ' + e.message, true); }
-    }
-
-    async function loadBatches() {
-      try {
-        const list = await api('/msg/batch/list?limit=25');
-        cachedBatchesPool = list || [];
-        const stMap = { 1: ['拆包中','b-yellow'], 2: ['推送中','b-blue'], 3: ['已完成','b-green'] };
-        document.getElementById('batchTable').innerHTML = list.length ? list.map(b => {
-          const done = (b.successCount || 0) + (b.failCount || 0);
-          const pct = b.totalCount > 0 ? Math.min(100, Math.round(done * 100 / b.totalCount)) : 0;
-          const [stText, stCls] = stMap[b.status] || ['未知','b-gray'];
-          return `<tr>
-            <td class="mono">${escHtml(b.batchId)}</td>
-            <td>${b.totalCount} / ${b.dispatchedCount}</td>
-            <td><span style="color:var(--success)">${b.successCount}</span> / <span style="color:var(--danger)">${b.failCount}</span></td>
-            <td>${pct}%<div class="progress"><div class="progress-bar" style="width:${pct}%"></div></div></td>
-            <td><span class="badge ${stCls}">${stText}</span></td>
-          </tr>`;
-        }).join('') : '<tr><td colspan="5" style="color:var(--muted);text-align:center;">暂无批量任务</td></tr>';
-      } catch (e) {}
-    }
-
-    async function loadTimers() {
-      try {
-        const list = await api('/msg/timer/list?limit=20');
-        document.getElementById('timerTable').innerHTML = list.length ? list.map(t => {
-          const [stText, stCls] = STATUS_META[t.status] || [t.status, 'b-gray'];
-          const timeStr = t.sendTimestamp ? new Date(t.sendTimestamp).toLocaleString() : '-';
-          return `<tr>
-            <td class="mono">${escHtml(t.msgId)}</td>
-            <td class="mono">${escHtml(timeStr)}</td>
-            <td><span class="badge ${stCls}">${stText}</span></td>
-            <td>${t.status === 1 ? `<button class="btn-sm btn-red" onclick="cancelTimer('${t.msgId}')">撤回取消</button>` : '-'}</td>
-          </tr>`;
-        }).join('') : '<tr><td colspan="4" style="color:var(--muted);text-align:center;">暂无定时任务</td></tr>';
-      } catch (e) {}
-    }
-
-    async function cancelTimer(msgId) {
-      try {
-        await api('/msg/cancel_timer?msgId=' + encodeURIComponent(msgId), { method: 'POST' });
-        toast('定时消息已撤回: ' + msgId);
-        loadTimers();
-      } catch (e) { toast(e.message, true); }
-    }
-
-    async function loadTemplates(renderTable = true) {
-      try {
-        cachedTemplates = await api('/msg/template/list?limit=200');
-        combos.previewTpl.setItems(cachedTemplates.map(toTemplateComboItem));
-        syncSourceCombos();
-        if (renderTable) renderTemplateTable();
-      } catch (e) { toast(e.message, true); }
-    }
-
-    function renderTemplateTable() {
-      const kw = (document.getElementById('tplSearchInput')?.value || '').trim().toLowerCase();
-      const ch = document.getElementById('tplFilterChannel')?.value || '';
-      const st = document.getElementById('tplFilterStatus')?.value || '';
-      const filtered = cachedTemplates.filter(t => {
-        if (ch && String(t.channel) !== ch) return false;
-        if (st && String(t.status) !== st) return false;
-        if (!kw) return true;
-        const text = `${t.templateId} ${t.name} ${t.sourceId} ${t.subject} ${t.content} ${CH_NAME[t.channel] || ''}`.toLowerCase();
-        return text.includes(kw);
-      });
-      document.getElementById('tplCountBadge').innerText = `显示 ${filtered.length} / 共 ${cachedTemplates.length} 个模板`;
-      document.getElementById('tplTable').innerHTML = filtered.length ? filtered.map(t => {
-        const [stText, stCls] = TPL_STATUS[t.status] || [t.status, 'b-gray'];
-        return `<tr>
-          <td class="mono">${highlightText(t.templateId, kw)}</td>
-          <td><strong>${highlightText(t.name, kw)}</strong><div class="stat-sub"><span class="badge ${CH_BADGE[t.channel] || 'b-gray'}">${CH_NAME[t.channel] || t.channel}</span></div></td>
-          <td class="mono">${highlightText(t.sourceId, kw)}</td>
-          <td><div style="color:#93c5fd;font-size:12px;margin-bottom:2px;">主题：${highlightText(t.subject, kw)}</div><div style="white-space:pre-line;font-size:12px;">${highlightText(t.content, kw)}</div></td>
-          <td><span class="badge ${stCls}">${stText}</span><div class="stat-sub">${escHtml(t.auditRemark || '')}</div></td>
-          <td style="display:flex;gap:5px;flex-wrap:wrap;">
-            <button class="btn-sm btn-ghost" onclick="fillPreview('${t.templateId}')">预览</button>
-            <button class="btn-sm btn-green" onclick="auditTpl('${t.templateId}','approve')">通过</button>
-            <button class="btn-sm btn-warn" onclick="auditTpl('${t.templateId}','reject')">驳回</button>
-            <button class="btn-sm btn-red" onclick="auditTpl('${t.templateId}','offline')">下线</button>
-          </td>
-        </tr>`;
-      }).join('') : '<tr><td colspan="6" style="color:var(--muted);text-align:center;">未匹配到符合条件的模板</td></tr>';
-    }
-
-    async function createTemplate() {
-      try {
-        const body = {
-          name: document.getElementById('tplName').value.trim(),
-          sourceId: combos.tplSource.getValue(),
-          channel: Number(document.getElementById('tplChannel').value),
-          subject: document.getElementById('tplSubject').value.trim(),
-          content: document.getElementById('tplContent').value.trim()
-        };
-        const id = await api('/msg/create_template', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
-        });
-        toast('模板已创建（待审核）: ' + id);
-        loadTemplates(true);
-      } catch (e) { toast(e.message, true); }
-    }
-
-    async function auditTpl(id, action) {
-      try {
-        await api(`/msg/template/${action}?templateId=${encodeURIComponent(id)}`, { method: 'POST' });
-        toast(`模板 ${id} 已执行 [${action}] 并同步失效 Cache-Aside 缓存`);
-        loadTemplates(true);
-      } catch (e) { toast(e.message, true); }
-    }
-
-    function fillPreview(id) {
-      const tpl = cachedTemplates.find(t => t.templateId === id);
-      if (tpl) {
-        combos.previewTpl.setValue(tpl.templateId, toTemplateComboItem(tpl).displayText);
-        document.getElementById('previewVars').value = JSON.stringify(buildSmartSampleVars(tpl), null, 2);
-      } else {
-        combos.previewTpl.setValue(id, id);
-      }
-      doPreviewTemplate();
-    }
-
-    async function doPreviewTemplate() {
-      try {
-        const id = combos.previewTpl.getValue();
-        const vars = JSON.parse(document.getElementById('previewVars').value || '{}');
-        const res = await api('/msg/template/preview?templateId=' + encodeURIComponent(id), {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(vars)
-        });
-        const box = document.getElementById('previewOutput');
-        box.style.display = 'block';
-        box.innerText = `必填变量清单: ${JSON.stringify(res.requiredVariables)}\n原始模板:\n${res.rawContent}\n\n渲染预览:\n${res.renderedPreview}`;
-      } catch (e) { toast(e.message, true); }
-    }
-
-    // 实时拉取近期 MsgID / TraceID / BatchID 候选项，支撑轨迹页「拉取与输入同时进行」
-    async function pullRecordSuggestions() {
-      try {
-        const [records, batches] = await Promise.all([
-          api('/msg/records/search?limit=100'),
-          api('/msg/batch/list?limit=50').catch(() => [])
-        ]);
-        cachedRecordsPool = records || [];
-        cachedBatchesPool = batches || [];
-
-        combos.qMsgId.setItems(cachedRecordsPool.map(r => {
-          const [stText, stCls] = STATUS_META[r.status] || [String(r.status), 'b-gray'];
-          return {
-            value: r.msgId,
-            label: r.msgId,
-            displayText: r.msgId,
-            sub: `${CH_NAME[r.channel] || r.channel} → ${r.to} | ${r.subject || r.templateId}`,
-            searchText: `${r.msgId} ${r.to} ${r.subject} ${r.templateId} ${r.provider || ''} ${r.traceId || ''}`,
-            tag: stText,
-            tagCls: stCls
-          };
-        }));
-
-        const traceMap = new Map();
-        cachedRecordsPool.forEach(r => {
-          if (!r.traceId) return;
-          const prev = traceMap.get(r.traceId) || { count: 0, sample: r };
-          prev.count += 1;
-          traceMap.set(r.traceId, prev);
-        });
-        combos.qTraceId.setItems(Array.from(traceMap.entries()).map(([tid, info]) => ({
-          value: tid,
-          label: tid,
-          displayText: tid,
-          sub: `${CH_NAME[info.sample.channel] || info.sample.channel} → ${info.sample.to} · ${info.sample.subject || ''}`,
-          searchText: `${tid} ${info.sample.to} ${info.sample.subject || ''} ${info.sample.msgId}`,
-          tag: `${info.count} 条`,
-          tagCls: 'b-blue'
-        })));
-
-        const batchItems = [];
-        const seenBatch = new Set();
-        cachedBatchesPool.forEach(b => {
-          seenBatch.add(b.batchId);
-          batchItems.push({
-            value: b.batchId,
-            label: b.batchId,
-            displayText: b.batchId,
-            sub: `模板:${b.templateId} · 总数:${b.totalCount} · 成功:${b.successCount}/失败:${b.failCount}`,
-            searchText: `${b.batchId} ${b.templateId} ${b.sourceId}`,
-            tag: `${b.successCount}/${b.totalCount}`,
-            tagCls: 'b-green'
-          });
-        });
-        cachedRecordsPool.forEach(r => {
-          if (r.batchId && !seenBatch.has(r.batchId)) {
-            seenBatch.add(r.batchId);
-            batchItems.push({ value: r.batchId, label: r.batchId, displayText: r.batchId, sub: `关联消息 ${r.msgId}`, tag: 'BATCH', tagCls: 'b-purple' });
-          }
-        });
-        combos.qBatchId.setItems(batchItems);
-      } catch (e) {}
-    }
-
-    function pickRecordFilter(kind, val) {
-      if (kind === 'msgId') combos.qMsgId.setValue(val, val);
-      else if (kind === 'traceId') combos.qTraceId.setValue(val, val);
-      else if (kind === 'batchId') combos.qBatchId.setValue(val, val);
-      loadRecords();
-    }
-
-    function resetRecordFilters() {
-      combos.qMsgId.setValue('', '');
-      combos.qTraceId.setValue('', '');
-      combos.qBatchId.setValue('', '');
-      document.getElementById('qChannel').value = '';
-      document.getElementById('qStatus').value = '';
-      loadRecords();
-    }
-
-    async function loadRecords() {
-      try {
-        const params = new URLSearchParams({ limit: '50' });
-        const msgId = combos.qMsgId.getValue();
-        const traceId = combos.qTraceId.getValue();
-        const batchId = combos.qBatchId.getValue();
-        const channel = document.getElementById('qChannel').value;
-        const status = document.getElementById('qStatus').value;
-        if (msgId) params.set('msgId', msgId);
-        if (traceId) params.set('traceId', traceId);
-        if (batchId) params.set('batchId', batchId);
-        if (channel) params.set('channel', channel);
-        if (status) params.set('status', status);
-
-        const list = await api('/msg/records/search?' + params.toString());
-        document.getElementById('recordTable').innerHTML = list.length ? list.map(r => {
-          const [stText, stCls] = STATUS_META[r.status] || [r.status, 'b-gray'];
-          return `<tr>
-            <td class="mono">
-              <span class="clickable-id" title="点击按此 MsgID 过滤" onclick="pickRecordFilter('msgId','${escHtml(r.msgId)}')">${highlightText(r.msgId, msgId)}</span>
-              <div class="stat-sub">Trace: ${r.traceId ? `<span class="clickable-id" onclick="pickRecordFilter('traceId','${escHtml(r.traceId)}')">${highlightText(r.traceId, traceId)}</span>` : '-'}
-              ${r.batchId ? `| Batch: <span class="clickable-id" onclick="pickRecordFilter('batchId','${escHtml(r.batchId)}')">${highlightText(r.batchId, batchId)}</span>` : ''}</div>
-            </td>
-            <td>
-              <span class="badge ${CH_BADGE[r.channel] || 'b-gray'}">${CH_NAME[r.channel] || r.channel}</span>
-              <strong style="margin-left:4px;">${escHtml(r.to)}</strong>
-              <div class="stat-sub">${escHtml(r.subject || r.templateId)}</div>
-            </td>
-            <td class="mono">${escHtml(r.provider || '-')}</td>
-            <td><span class="badge ${stCls}">${stText}</span> <span class="stat-sub">重试:${r.retryCount}</span></td>
-            <td class="stat-sub">${escHtml(r.receiptInfo || '-')}</td>
-            <td style="display:flex;gap:4px;">
-              <button class="btn-sm btn-green" onclick="simReceipt('${r.msgId}', true)">模拟已达</button>
-              <button class="btn-sm btn-red" onclick="simReceipt('${r.msgId}', false)">模拟退信</button>
-            </td>
-          </tr>`;
-        }).join('') : '<tr><td colspan="6" style="color:var(--muted);text-align:center;">暂无匹配记录</td></tr>';
-      } catch (e) { toast(e.message, true); }
-    }
-
-    async function simReceipt(msgId, delivered) {
-      try {
-        await api('/msg/receipt/sms', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            msgId, delivered, provider: 'CARRIER_CONSOLE_SIM',
-            receiptCode: delivered ? 'DELIVRD' : 'UNDELIV',
-            receiptMessage: delivered ? '控制台手动模拟运营商送达回执' : '控制台模拟空号退信',
-            reportTimestamp: Date.now()
-          })
-        });
-        toast('回执已更新并触发上游 HMAC 回调');
-        loadRecords();
-        setTimeout(loadCallbacks, 500);
-      } catch (e) { toast(e.message, true); }
-    }
-
-    async function loadCallbacks() {
-      try {
-        const list = await api('/mock/upstream_callback/list');
-        document.getElementById('callbackTable').innerHTML = list.length ? list.map(c => `
-          <tr>
-            <td class="mono">${escHtml(c.receivedAt)}</td>
-            <td class="mono">${escHtml(c.traceId || '-')}</td>
-            <td>${c.signatureVerified ? '<span class="badge b-green">✅ 验签通过</span>' : '<span class="badge b-red">❌ 验签失败</span>'}</td>
-            <td class="mono">${escHtml(c.payload)}</td>
-          </tr>`).join('') : '<tr><td colspan="4" style="color:var(--muted);text-align:center;">暂无上游回调记录</td></tr>';
-      } catch (e) {}
-    }
-
-    async function clearCallbacks() {
-      await api('/mock/upstream_callback/clear', { method: 'POST' });
-      loadCallbacks();
-    }
-
-    async function saveGlobalQuota() {
-      try {
-        await api('/msg/quota/global', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            channel: Number(document.getElementById('gqChannel').value),
-            num: Number(document.getElementById('gqNum').value),
-            unit: Number(document.getElementById('gqUnit').value)
-          })
-        });
-        toast('全局通道配额已更新并同步失效 Cache-Aside 缓存');
-      } catch (e) { toast(e.message, true); }
-    }
-
-    async function saveSourceQuota() {
-      try {
-        await api('/msg/quota/source', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            sourceId: combos.sqSource.getValue(),
-            channel: Number(document.getElementById('sqChannel').value),
-            num: Number(document.getElementById('sqNum').value),
-            unit: Number(document.getElementById('sqUnit').value)
-          })
-        });
-        toast('来源方配额已更新并同步失效 Cache-Aside 缓存');
-      } catch (e) { toast(e.message, true); }
-    }
-
-    async function updateBlacklist(add) {
-      try {
-        await api(add ? '/msg/blacklist/add' : '/msg/blacklist/remove', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            type: document.getElementById('blType').value,
-            channel: Number(document.getElementById('blChannel').value),
-            value: combos.blValue.getValue()
-          })
-        });
-        toast(add ? '已加入 Redis 黑名单' : '已移出 Redis 黑名单');
-      } catch (e) { toast(e.message, true); }
-    }
-
-    async function loadDlq() {
-      try {
-        const list = await api('/msg/dlq/list?limit=50');
-        document.getElementById('dlqTable').innerHTML = list.length ? list.map(d => `
-          <tr>
-            <td class="mono">${escHtml(d.msgId)}</td>
-            <td>${escHtml(d.sourceId)} / ${CH_NAME[d.channel] || d.channel}</td>
-            <td>${d.retryCount}</td>
-            <td><span class="badge b-red">${escHtml(d.errorCode || '')}</span> ${escHtml(d.errorReason || '')}</td>
-            <td class="mono">${escHtml(d.createTime || '-')}</td>
-            <td><button class="btn-sm btn-green" onclick="replayDlq('${d.msgId}')">♻️ 一键重放</button></td>
-          </tr>`).join('') : '<tr><td colspan="6" style="color:var(--muted);text-align:center;">🎉 暂无待处理死信工单</td></tr>';
-      } catch (e) { toast(e.message, true); }
-    }
-
-    async function replayDlq(msgId) {
-      try {
-        await api('/msg/dlq/replay?msgId=' + encodeURIComponent(msgId), { method: 'POST' });
-        toast('死信已触发人工重放补偿: ' + msgId);
-        loadDlq();
-      } catch (e) { toast(e.message, true); }
-    }
-
-    initCombos();
-    loadDashboard();
-    loadTemplateOptions(true);
-    setInterval(() => { if (currentTab === 'dashboard') loadDashboard(); }, 8000);
-  </script>
+  <!-- 二次确认与影响面提示弹窗 -->
+  <div class="modal-backdrop" id="confirmModal">
+    <div class="modal">
+      <h3 id="modalTitle">⚠ 二次确认受控写操作</h3>
+      <div class="modal-body">
+        <div id="modalDesc"></div>
+        <div class="modal-impact" id="modalImpact"></div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" id="btnModalCancel">取消</button>
+        <button class="btn btn-danger" id="btnModalConfirm">确认执行变更</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="/js/console-app.js"></script>
 </body>
 </html>

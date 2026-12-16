@@ -82,3 +82,17 @@
 - **设计理由**：确保评测用例之间零脏数据/状态泄漏、同源告警收敛到单一故障桶、避免瞬时重试任务触发定时告警噪声。
 - **测试结果**：`mvn test`（JDK 11）28/28 全绿；容器单节点实测支撑 `agent-msg` 20 条 LARK 评测检出率 100%、状态断言 100%。
 - **未完成项**：无（继续推进 T11 控制台）。
+
+## T11: 可视化运维监控与参数调节控制台（Spring Boot 内置托管）
+
+- **完成状态**：已完成（单测 31/31 全绿；端到端 HTTP API + 浏览器 5-Tab 可视化交互实测通过，0 JS 控制台报错）。
+- **改动文件**：
+  - `src/main/java/cn/bitoffer/msgcenter/common/conf/SendMsgConf.java` & `AlertWatchdogTask.java`：新增运行期可调告警阈值（回执率下限、高优 Lag/E2E 上限、前置拦截比、定时延迟阈值）与 `agentApiBaseUrl` 推导。
+  - `src/main/java/cn/bitoffer/msgcenter/observability/MsgMetricsCollector.java`：新增近 30 分钟 10s 采样趋势环形缓冲（最多 180 点）与显式刷新时间戳。
+  - `src/main/java/cn/bitoffer/msgcenter/controller/OpsConsoleController.java` & `MsgCenterController.java`：新增 `/msg/ops/metrics/trend`、`/msg/ops/metrics/stream`（3s SSE 推送）、`/msg/ops/env-info`、`/msg/ops/alert-thresholds`（范围校验+审计）、`/msg/ops/audit/{auditId}/rollback`（支持路由/配额/模板/黑名单/告警阈值一键回滚原值并关联 `rollbackOfId`）、只读 Agent 代理 `/msg/ops/agent/{incidents,incidents/{id},incidents/{id}/trace,approvals}`（严格不透传 `X-Ops-Token`，不返回签名审批链接，绝不绕过飞书 HITL）；补齐配额防 0 越界校验与模板上下线审计。
+  - `src/main/resources/static/index.html`、`static/css/console.css`、`static/js/console-app.js`：零外部 CDN、Spring Boot 原生托管的 5-Tab 运维控制台（实时总览+纯 SVG 30 分钟趋势图、维度下钻+消息时间线+DLQ 只读 dry-run、全写操作二次确认+影响面弹窗+审计回滚、Agent 工单/报告/Trace/只读审批看板、开发专属故障演练面板按 `faultInjectionEnabled` 条件渲染）。
+  - `src/test/java/cn/bitoffer/msgcenter/OpsConsoleRollbackAndThresholdTest.java`：新增 3 项单元测试覆盖阈值/配额越界拦截、路由/配额/阈值审计回滚、生产 `env-info` 与 30 分钟趋势快照。
+- **测试与验收结果**：
+  - `mvn test`（JDK 11）31/31 全绿。
+  - 联调实测：静态资源 `html/css/js=200`；无 `X-Ops-Token` 写接口返回 `401`；携带令牌切流→审计→回滚恢复 `PRIMARY`；Agent 只读代理返回真实工单且 `approveUrl` 泄漏为 `False`；浏览器实测 Tab 1/3/4/5 均渲染正常、0 JS 报错、无绕过飞书 HITL 的审批按钮。
+- **未完成项**：无（进入 T10 文档收尾、Javadoc 核查与一键演示脚本）。

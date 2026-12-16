@@ -94,8 +94,9 @@ public class AlertWatchdogTask {
                         mostActiveChannel = ch;
                     }
 
-                    // 2. RECEIPT_RATE_DROP: 三方假成功（HTTP成功但回执率跌破 80%）
-                    if (succ >= 5 && (expectedReceipt >= 5 || totalReceipts > 0) && receiptRate < 0.80) {
+                    // 2. RECEIPT_RATE_DROP: 三方假成功（HTTP成功但回执率跌破可调阈值）
+                    double receiptMin = sendMsgConf.getAlertReceiptRateMin() > 0 ? sendMsgConf.getAlertReceiptRateMin() : 0.80;
+                    if (succ >= 5 && (expectedReceipt >= 5 || totalReceipts > 0) && receiptRate < receiptMin) {
                         pushAlert(
                                 "RECEIPT_RATE_DROP", "CHANNEL", ch, "HIGH",
                                 ch + " 渠道异步回执送达率骤降",
@@ -132,7 +133,9 @@ public class AlertWatchdogTask {
             Map<String, Object> kafkaLag = kafkaLagInspector.inspectKafkaLag();
             long highTopicLag = toLong(kafkaLag.get("highTopicLag"));
             long highE2eAvgLatencyMs = toLong(kafkaLag.get("highE2eAvgLatencyMs"));
-            if (highTopicLag > 50 || highE2eAvgLatencyMs > 3000) {
+            long lagMax = sendMsgConf.getAlertHighLagMax() > 0 ? sendMsgConf.getAlertHighLagMax() : 50L;
+            long e2eMax = sendMsgConf.getAlertHighE2eMsMax() > 0 ? sendMsgConf.getAlertHighE2eMsMax() : 3000L;
+            if (highTopicLag > lagMax || highE2eAvgLatencyMs > e2eMax) {
                 pushAlert(
                         "HIGH_TOPIC_DELAY_OR_LAG", "CHANNEL", mostActiveChannel, "HIGH",
                         "高优先级队列积压或端到端延迟超阈值",
@@ -160,7 +163,8 @@ public class AlertWatchdogTask {
 
             // 6. CHECK_CHAIN_REJECT_SPIKE
             long denom = windowCheckRejectedTotal + windowReceivedTotal;
-            if (windowCheckRejectedTotal >= 10 && denom > 0 && ((double) windowCheckRejectedTotal / denom) > 0.50) {
+            double rejectMin = sendMsgConf.getAlertRejectRatioMin() > 0 ? sendMsgConf.getAlertRejectRatioMin() : 0.50;
+            if (windowCheckRejectedTotal >= 10 && denom > 0 && ((double) windowCheckRejectedTotal / denom) > rejectMin) {
                 Map<String, Object> suspectDims = new LinkedHashMap<>();
                 Object byHandler = windowSnapshot.get("windowCheckRejectedByHandler");
                 if (byHandler instanceof Map) {
@@ -196,7 +200,8 @@ public class AlertWatchdogTask {
                 long maxDelaySec = toLong(timerStats.get("maxDelaySeconds"));
                 boolean timerFaultPaused = Boolean.TRUE.equals(timerStats.get("faultPaused"));
                 boolean timerLeader = !Boolean.FALSE.equals(timerStats.get("timerLeader"));
-                if (dueCount > 0 && (timerFaultPaused || !timerLeader || maxDelaySec >= 25)) {
+                long timerMaxSec = sendMsgConf.getAlertTimerDelaySecMax() > 0 ? sendMsgConf.getAlertTimerDelaySecMax() : 25L;
+                if (dueCount > 0 && (timerFaultPaused || !timerLeader || maxDelaySec >= timerMaxSec)) {
                     pushAlert(
                             "TIMER_DELAY_SURGE", "SCHEDULE", "ALL", "ALL",
                             "定时消息到点未发延迟超阈值",

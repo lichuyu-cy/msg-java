@@ -152,6 +152,36 @@ public class SendMsgConf {
     @Value("${send-msg-conf.alert-watchdog-cooldown-ms:45000}")
     private long alertWatchdogCooldownMs;
 
+    // 告警看门狗运行期可调阈值（供控制台参数调节与审计回滚）
+    @Value("${send-msg-conf.alert-receipt-rate-min:0.80}")
+    private double alertReceiptRateMin = 0.80;
+
+    @Value("${send-msg-conf.alert-high-lag-max:50}")
+    private long alertHighLagMax = 50L;
+
+    @Value("${send-msg-conf.alert-high-e2e-ms-max:3000}")
+    private long alertHighE2eMsMax = 3000L;
+
+    @Value("${send-msg-conf.alert-reject-ratio-min:0.50}")
+    private double alertRejectRatioMin = 0.50;
+
+    @Value("${send-msg-conf.alert-timer-delay-sec-max:25}")
+    private long alertTimerDelaySecMax = 25L;
+
+    // 智能告警诊断 Agent 只读查询基址（默认从 agentWebhookUrl 推导）
+    @Value("${send-msg-conf.agent-api-base-url:}")
+    private String agentApiBaseUrl;
+
+    public String resolveAgentApiBaseUrl() {
+        if (agentApiBaseUrl != null && !agentApiBaseUrl.trim().isEmpty()) {
+            return agentApiBaseUrl.trim().replaceAll("/+$", "");
+        }
+        if (agentWebhookUrl != null && agentWebhookUrl.contains("/api/")) {
+            return agentWebhookUrl.substring(0, agentWebhookUrl.indexOf("/api/")).replaceAll("/+$", "");
+        }
+        return "http://127.0.0.1:8085";
+    }
+
     // 飞书渠道运行模式（real=真实机器人Webhook / mock=仿真主备容灾+模拟回执，便于压测与离线评测）
     @Value("${send-msg-conf.lark-provider-mode:real}")
     private String larkProviderMode;
