@@ -3,6 +3,7 @@ package cn.bitoffer.msgcenter.manager;
 import cn.bitoffer.msgcenter.callback.UpstreamCallbackService;
 import cn.bitoffer.msgcenter.enums.ChannelEnum;
 import cn.bitoffer.msgcenter.enums.MsgStatus;
+import cn.bitoffer.msgcenter.enums.PriorityEnum;
 import cn.bitoffer.msgcenter.exception.ErrorCode;
 import cn.bitoffer.msgcenter.exception.NonRetryableMsgException;
 import cn.bitoffer.msgcenter.idempotent.MsgIdempotentService;
@@ -13,6 +14,8 @@ import cn.bitoffer.msgcenter.model.TemplateModel;
 import cn.bitoffer.msgcenter.model.dto.SendMsgReq;
 import cn.bitoffer.msgcenter.msgpush.MsgPushService;
 import cn.bitoffer.msgcenter.msgpush.base.ChannelMsgBase;
+import cn.bitoffer.msgcenter.observability.DimensionMetricsTracker;
+import cn.bitoffer.msgcenter.observability.MsgLifecycleRecorder;
 import cn.bitoffer.msgcenter.sentinel.ChannelSentinelExecutor;
 import cn.bitoffer.msgcenter.service.TemplateService;
 import cn.bitoffer.msgcenter.tools.MsgRecordService;
@@ -66,6 +69,12 @@ public class DealMsgManagerImpl implements DealMsgManager {
 
     @Autowired(required = false)
     private UpstreamCallbackService upstreamCallbackService;
+
+    @Autowired(required = false)
+    private MsgLifecycleRecorder lifecycleRecorder;
+
+    @Autowired(required = false)
+    private DimensionMetricsTracker dimensionMetricsTracker;
 
     @PostConstruct
     public void initChannelStrategyMap() {
@@ -132,7 +141,14 @@ public class DealMsgManagerImpl implements DealMsgManager {
             }
 
             // 脱离 DB 事务调用 Sentinel + 多供应商容灾推送
+            if (lifecycleRecorder != null) {
+                lifecycleRecorder.record(msgId, MsgLifecycleRecorder.EVT_CONSUMED, "",
+                        "channel=" + channelEnum.getCode() + ", priority=" + PriorityEnum.GetPriorityStr(sendMsgReq.getPriority()).toUpperCase());
+                lifecycleRecorder.record(msgId, MsgLifecycleRecorder.EVT_SENDING_STARTED, "", "template=" + tp.getTemplateId());
+            }
+            long sendStartMs = System.currentTimeMillis();
             channelSentinelExecutor.executeWithSentinel(channelEnum, msgService, base);
+            long sendCostMs = System.currentTimeMillis() - sendStartMs;
 
             // 状态机收敛至 SUCCEED(3) 并记录实际执行的供应商
             String executedProvider = StringUtils.defaultIfBlank(base.getExecutedProvider(), channelEnum.getCode());
@@ -143,6 +159,16 @@ public class DealMsgManagerImpl implements DealMsgManager {
                     executedProvider
             );
             msgIdempotentService.markSucceeded(msgId);
+            if (dimensionMetricsTracker != null) {
+                dimensionMetricsTracker.recordSuccess(
+                        tp.getSourceId(), tp.getTemplateId(),
+                        PriorityEnum.GetPriorityStr(sendMsgReq.getPriority()).toUpperCase(),
+                        channelEnum.getCode(), sendCostMs);
+            }
+            if (lifecycleRecorder != null) {
+                lifecycleRecorder.record(msgId, MsgLifecycleRecorder.EVT_SEND_SUCCESS, "",
+                        "provider=" + executedProvider + ", latencyMs=" + sendCostMs);
+            }
 
             // 更新所属批量任务进度
             if (StringUtils.isNotBlank(sendMsgReq.getBatchId()) && batchTaskMapper != null) {

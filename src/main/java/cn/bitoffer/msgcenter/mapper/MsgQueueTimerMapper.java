@@ -46,6 +46,10 @@ public interface MsgQueueTimerMapper {
 
     List<MsgQueueTimerModel> listRecentTimers(@Param("limit") int limit);
 
+    long countDuePendingTimers(@Param("status") int status, @Param("nowTimestamp") long nowTimestamp);
+
+    Long findOldestDuePendingTimestamp(@Param("status") int status, @Param("nowTimestamp") long nowTimestamp);
+
     void batchSetStatus(@Param("msgIdList") String msgIdList, @Param("status") int status);
 
     void setStatus(@Param("msgId") String msgId, @Param("status") int status);

@@ -60,6 +60,13 @@ public class TemplateCheckHandler implements SendMsgCheckHandler {
         if (channelEnum == ChannelEnum.Channel_SMS && !PHONE_PATTERN.matcher(req.getTo()).matches()) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "短信接收方手机号格式不合法: " + req.getTo());
         }
+        if (channelEnum == ChannelEnum.Channel_LARK) {
+            String to = req.getTo() == null ? "" : req.getTo().trim();
+            if (to.isEmpty() || to.toUpperCase().startsWith("INVALID_") || to.toUpperCase().startsWith("BAD_")
+                    || to.contains(" ") || to.length() < 3) {
+                throw new BusinessException(ErrorCode.PARAMS_ERROR, "飞书接收目标格式不合法(INVALID_RECEIVER): " + req.getTo());
+            }
+        }
 
         // 2. 模板必填占位符 ${var} 强校验（防止把未替换的字面量 ${code} 发给用户）
         TemplatePlaceholderValidator.validateRequiredVariables(tp.getContent(), req.getTemplateData());

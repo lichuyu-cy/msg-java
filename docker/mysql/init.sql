@@ -253,3 +253,31 @@ VALUES
 ('tpl_db_backup_report_email', 'EMAIL_DBA_304', '数据库全量备份与 Binlog 归档报告（邮件）', '【DBA 备份中心】', 'db-backup', 1, '【数据库备份通知】${db_instance} ${backup_type}备份结果：${backup_status}', 'DBA 备份运维通知：\n• 实例名称：${db_instance}\n• 备份类型：${backup_type}（${backup_tool}）\n• 执行结果：${backup_status}\n• 备份耗时：${duration_sec} 秒 | 文件体积：${backup_size_gb} GB\n• 归档路径：${oss_path}\n• Binlog 位点：${binlog_pos}', 2, 'DBA 运维委员会审核通过'),
 ('tpl_db_failover_sms', 'SMS_DBA_305', '数据库主库宕机自动切主紧急短信', '【DBA紧急告警】', 'dba-monitor', 2, '数据库高危故障切主告警', '【DBA紧急告警】集群${cluster_name}主库${old_master}失联，已自动切主至${new_master}，耗时${switch_sec}秒，请值班人${oncall_user}立即确认业务流量！', 2, 'DBA 运维委员会审核通过')
 ON DUPLICATE KEY UPDATE name=VALUES(name), subject=VALUES(subject), content=VALUES(content), status=VALUES(status), audit_remark=VALUES(audit_remark);
+
+-- T4/T5 扩展表：消息生命周期时间线与运维审计日志
+CREATE TABLE IF NOT EXISTS t_msg_lifecycle_event (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    msg_id VARCHAR(64) NOT NULL,
+    event_type VARCHAR(32) NOT NULL,
+    error_code VARCHAR(64) DEFAULT '',
+    detail VARCHAR(512) DEFAULT '',
+    event_time DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (id),
+    KEY idx_msg_time (msg_id, event_time)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='单条消息全生命周期时间线事件表';
+
+CREATE TABLE IF NOT EXISTS t_ops_audit_log (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    operator VARCHAR(64) NOT NULL,
+    action VARCHAR(64) NOT NULL,
+    target_key VARCHAR(128) NOT NULL,
+    params_summary VARCHAR(512) DEFAULT '',
+    before_value TEXT,
+    after_value TEXT,
+    result VARCHAR(32) NOT NULL DEFAULT 'SUCCESS',
+    rollback_of_id BIGINT DEFAULT NULL,
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (id),
+    KEY idx_ops_audit_time (created_at),
+    KEY idx_ops_audit_action (action)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='运维与控制台写操作统一审计及回滚表';

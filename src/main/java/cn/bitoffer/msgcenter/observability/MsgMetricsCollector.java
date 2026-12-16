@@ -74,6 +74,7 @@ public class MsgMetricsCollector {
 
     // 10 秒粒度的环形历史快照队列
     private final Deque<CumulativePoint> ringBuffer = new ConcurrentLinkedDeque<>();
+    private volatile CumulativePoint evalBaselinePoint = null;
 
     @PostConstruct
     public void registerPoolGauges() {
@@ -374,7 +375,19 @@ public class MsgMetricsCollector {
         }
     }
 
+    public void resetWindowForEval() {
+        CumulativePoint nowPoint = captureCurrentPoint();
+        evalBaselinePoint = nowPoint;
+        ringBuffer.clear();
+        ringBuffer.addLast(nowPoint);
+        firstPendingReceiptAtMs.clear();
+    }
+
     private CumulativePoint findBaselinePoint(long targetTimeMs) {
+        CumulativePoint base = evalBaselinePoint;
+        if (base != null && targetTimeMs < base.timestampMs) {
+            return base;
+        }
         CumulativePoint best = null;
         for (CumulativePoint p : ringBuffer) {
             if (p.timestampMs <= targetTimeMs) {
@@ -385,6 +398,9 @@ public class MsgMetricsCollector {
         }
         if (best != null) {
             return best;
+        }
+        if (base != null) {
+            return base;
         }
         // 服务刚启动不足 windowSec 秒时，以最早的零基线作为起点
         return CumulativePoint.empty();

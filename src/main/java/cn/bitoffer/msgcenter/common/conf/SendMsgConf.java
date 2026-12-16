@@ -149,6 +149,19 @@ public class SendMsgConf {
     @Value("${send-msg-conf.alert-watchdog-enabled:true}")
     private boolean alertWatchdogEnabled;
 
+    @Value("${send-msg-conf.alert-watchdog-cooldown-ms:45000}")
+    private long alertWatchdogCooldownMs;
+
+    // 飞书渠道运行模式（real=真实机器人Webhook / mock=仿真主备容灾+模拟回执，便于压测与离线评测）
+    @Value("${send-msg-conf.lark-provider-mode:real}")
+    private String larkProviderMode;
+
+    @Value("${send-msg-conf.feishu-backup-webhook-url:}")
+    private String feishuBackupWebhookUrl;
+
+    @Value("${send-msg-conf.feishu-backup-webhook-secret:}")
+    private String feishuBackupWebhookSecret;
+
     public long getBackoffDelaySeconds(int retryIndex) {
         List<Long> delays = getRetryBackoffDelayList();
         if (delays.isEmpty()) {

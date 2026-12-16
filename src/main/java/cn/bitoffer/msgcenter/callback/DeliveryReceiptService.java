@@ -1,11 +1,14 @@
 package cn.bitoffer.msgcenter.callback;
 
+import cn.bitoffer.msgcenter.enums.ChannelEnum;
 import cn.bitoffer.msgcenter.enums.MsgStatus;
 import cn.bitoffer.msgcenter.exception.BusinessException;
 import cn.bitoffer.msgcenter.exception.ErrorCode;
 import cn.bitoffer.msgcenter.mapper.MsgRecordMapper;
 import cn.bitoffer.msgcenter.model.MsgRecordModel;
 import cn.bitoffer.msgcenter.model.dto.DeliveryReceiptReq;
+import cn.bitoffer.msgcenter.observability.DimensionMetricsTracker;
+import cn.bitoffer.msgcenter.observability.MsgLifecycleRecorder;
 import cn.bitoffer.msgcenter.observability.MsgMetricsCollector;
 import cn.bitoffer.msgcenter.tools.MsgRecordService;
 import lombok.extern.slf4j.Slf4j;
@@ -33,6 +36,12 @@ public class DeliveryReceiptService {
     @Autowired(required = false)
     private MsgMetricsCollector metricsCollector;
 
+    @Autowired(required = false)
+    private DimensionMetricsTracker dimensionMetricsTracker;
+
+    @Autowired(required = false)
+    private MsgLifecycleRecorder lifecycleRecorder;
+
     public void handleReceipt(String channelName, DeliveryReceiptReq req) {
         if (req == null || StringUtils.isBlank(req.getMsgId())) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "回执 msgId 不能为空");
@@ -53,6 +62,17 @@ public class DeliveryReceiptService {
 
         if (metricsCollector != null) {
             metricsCollector.recordReceipt(record.getChannel(), req.isDelivered());
+        }
+        if (dimensionMetricsTracker != null) {
+            String chCode = ChannelEnum.fromChannel(record.getChannel()) != null
+                    ? ChannelEnum.fromChannel(record.getChannel()).getCode() : "UNKNOWN";
+            dimensionMetricsTracker.recordReceipt(record.getSourceId(), record.getTemplateId(), "ALL", chCode, req.isDelivered());
+        }
+        if (lifecycleRecorder != null) {
+            lifecycleRecorder.record(req.getMsgId(),
+                    req.isDelivered() ? MsgLifecycleRecorder.EVT_RECEIPT_DELIVERED : MsgLifecycleRecorder.EVT_RECEIPT_UNDELIVERED,
+                    req.isDelivered() ? "" : StringUtils.defaultIfBlank(req.getReceiptCode(), "RECEIPT_UNDELIVERED"),
+                    receiptDetail);
         }
 
         log.info("[Receipt] 收到运营商回执并更新最终触达态: msgId={}, status={}, receipt={}",

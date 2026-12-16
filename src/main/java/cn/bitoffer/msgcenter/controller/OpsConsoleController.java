@@ -19,8 +19,12 @@ import cn.bitoffer.msgcenter.msgpush.channel.EmailServiceImpl;
 import cn.bitoffer.msgcenter.msgpush.channel.LarkServiceImpl;
 import cn.bitoffer.msgcenter.msgpush.channel.SMSServiceImpl;
 import cn.bitoffer.msgcenter.msgpush.provider.ChannelFaultSimulator;
+import cn.bitoffer.msgcenter.observability.AlertWatchdogTask;
 import cn.bitoffer.msgcenter.observability.ConfigChangelogRecorder;
+import cn.bitoffer.msgcenter.observability.DimensionMetricsTracker;
+import cn.bitoffer.msgcenter.observability.ErrorCodeCatalog;
 import cn.bitoffer.msgcenter.observability.KafkaLagInspector;
+import cn.bitoffer.msgcenter.observability.MsgLifecycleRecorder;
 import cn.bitoffer.msgcenter.observability.MsgMetricsCollector;
 import cn.bitoffer.msgcenter.observability.RealAlertService;
 import cn.bitoffer.msgcenter.service.QuotaService;
@@ -65,6 +69,18 @@ public class OpsConsoleController {
 
     @Autowired
     private RealAlertService alertService;
+
+    @Autowired(required = false)
+    private AlertWatchdogTask alertWatchdogTask;
+
+    @Autowired(required = false)
+    private DimensionMetricsTracker dimensionMetricsTracker;
+
+    @Autowired(required = false)
+    private MsgLifecycleRecorder lifecycleRecorder;
+
+    @Autowired(required = false)
+    private ErrorCodeCatalog errorCodeCatalog;
 
     @Autowired
     private DataArchiveService dataArchiveService;
@@ -149,6 +165,46 @@ public class OpsConsoleController {
         return ResponseEntity.ok(faultSimulator.getAllRules());
     }
 
+    @PostMapping("/eval/reset")
+    public ResponseEntity<Map<String, Object>> resetEvalState() {
+        for (String provider : Arrays.asList(
+                SMSServiceImpl.PROVIDER_MOCK_PRIMARY,
+                SMSServiceImpl.PROVIDER_MOCK_BACKUP,
+                EmailServiceImpl.PROVIDER_PRIMARY,
+                EmailServiceImpl.PROVIDER_BACKUP,
+                LarkServiceImpl.PROVIDER_FEISHU_WEBHOOK,
+                LarkServiceImpl.PROVIDER_FEISHU_BACKUP)) {
+            faultSimulator.setRule(provider, false, 0, false, false);
+        }
+        stringRedisTemplate.opsForValue().set(Constants.REDIS_KEY_PREFERRED_ROUTE + "SMS", "PRIMARY");
+        stringRedisTemplate.opsForValue().set(Constants.REDIS_KEY_PREFERRED_ROUTE + "EMAIL", "PRIMARY");
+        stringRedisTemplate.opsForValue().set(Constants.REDIS_KEY_PREFERRED_ROUTE + "LARK", "PRIMARY");
+        metricsCollector.resetWindowForEval();
+        if (dimensionMetricsTracker != null) {
+            dimensionMetricsTracker.resetForEval();
+        }
+        if (lifecycleRecorder != null) {
+            lifecycleRecorder.clearMemoryForEval();
+        }
+        if (timerMsgConsumer != null) {
+            timerMsgConsumer.setFaultPaused(false);
+        }
+        if (alertWatchdogTask != null) {
+            alertWatchdogTask.resetCooldowns();
+        }
+        return ResponseEntity.ok(Map.of("reset", true));
+    }
+
+    @PostMapping("/fault/timer-pause")
+    public ResponseEntity<Map<String, Object>> setTimerFaultPause(
+            @RequestParam(value = "paused", defaultValue = "false") boolean paused) {
+        if (timerMsgConsumer != null) {
+            timerMsgConsumer.setFaultPaused(paused);
+        }
+        return ResponseEntity.ok(timerMsgConsumer != null
+                ? timerMsgConsumer.getTimerDelayStats() : Map.of("paused", paused));
+    }
+
     @PostMapping("/route/switch")
     public ResponseEntity<Map<String, Object>> switchRoute(
             @RequestParam("channel") String channel,
@@ -156,8 +212,8 @@ public class OpsConsoleController {
             @RequestParam(value = "operator", defaultValue = "agent") String operator) {
         String normChannel = StringUtils.upperCase(StringUtils.trimToEmpty(channel));
         String normRole = StringUtils.upperCase(StringUtils.trimToEmpty(preferredRole));
-        if (!"SMS".equals(normChannel) && !"EMAIL".equals(normChannel)) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "channel 仅支持 SMS 或 EMAIL");
+        if (!"SMS".equals(normChannel) && !"EMAIL".equals(normChannel) && !"LARK".equals(normChannel)) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "channel 仅支持 SMS, EMAIL 或 LARK");
         }
         if (!"PRIMARY".equals(normRole) && !"BACKUP".equals(normRole)) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "preferredRole 仅支持 PRIMARY 或 BACKUP");
@@ -181,6 +237,7 @@ public class OpsConsoleController {
         Map<String, String> preferredRoutes = new LinkedHashMap<>();
         preferredRoutes.put("SMS", readPreferredRole("SMS"));
         preferredRoutes.put("EMAIL", readPreferredRole("EMAIL"));
+        preferredRoutes.put("LARK", readPreferredRole("LARK"));
         resp.put("preferredRoutes", preferredRoutes);
         resp.put("faultRules", faultSimulator.getAllRules());
         return ResponseEntity.ok(resp);
@@ -190,6 +247,50 @@ public class OpsConsoleController {
     public ResponseEntity<Map<String, Object>> windowMetrics(
             @RequestParam(value = "windowSec", defaultValue = "60") int windowSec) {
         return ResponseEntity.ok(metricsCollector.buildWindowMetricsSnapshot(windowSec));
+    }
+
+    @GetMapping("/dimensions/window")
+    public ResponseEntity<Map<String, Object>> dimensionWindow(
+            @RequestParam(value = "windowSec", defaultValue = "300") int windowSec,
+            @RequestParam(value = "groupBy", defaultValue = "source") String groupBy,
+            @RequestParam(value = "limit", defaultValue = "20") int limit) {
+        if (dimensionMetricsTracker == null) {
+            return ResponseEntity.ok(Map.of("windowSec", windowSec, "groupBy", groupBy, "truncated", false, "groups", Collections.emptyList()));
+        }
+        return ResponseEntity.ok(dimensionMetricsTracker.queryWindow(windowSec, groupBy, limit));
+    }
+
+    @GetMapping("/messages/{msgId}/timeline")
+    public ResponseEntity<Map<String, Object>> messageTimeline(@PathVariable("msgId") String msgId) {
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("msgId", msgId);
+        resp.put("events", lifecycleRecorder != null ? lifecycleRecorder.getTimeline(msgId) : Collections.emptyList());
+        return ResponseEntity.ok(resp);
+    }
+
+    @GetMapping("/timer/delay")
+    public ResponseEntity<Map<String, Object>> timerDelay() {
+        if (timerMsgConsumer == null) {
+            return ResponseEntity.ok(Map.of("duePendingCount", 0L, "maxDelaySeconds", 0L, "timerLeader", false));
+        }
+        return ResponseEntity.ok(timerMsgConsumer.getTimerDelayStats());
+    }
+
+    @GetMapping("/code-map")
+    public ResponseEntity<Map<String, Object>> errorCodeMap(
+            @RequestParam(value = "errorCode", defaultValue = "ALL") String errorCode) {
+        if (errorCodeCatalog == null) {
+            return ResponseEntity.ok(Collections.emptyMap());
+        }
+        return ResponseEntity.ok(errorCodeCatalog.lookup(errorCode));
+    }
+
+    @GetMapping("/version")
+    public ResponseEntity<Map<String, Object>> deployVersion() {
+        if (errorCodeCatalog == null) {
+            return ResponseEntity.ok(Map.of("appVersion", "unknown"));
+        }
+        return ResponseEntity.ok(errorCodeCatalog.getDeployVersionInfo());
     }
 
     @GetMapping("/kafka-lag")

@@ -1,6 +1,7 @@
 package cn.bitoffer.msgcenter.observability;
 
 import cn.bitoffer.msgcenter.common.conf.SendMsgConf;
+import cn.bitoffer.msgcenter.consumer.TimerMsgConsumer;
 import cn.bitoffer.msgcenter.msgpush.provider.SharedHttpClientHolder;
 import cn.bitoffer.msgcenter.utils.JSONUtil;
 import lombok.extern.slf4j.Slf4j;
@@ -46,7 +47,16 @@ public class AlertWatchdogTask {
     @Autowired
     private SharedHttpClientHolder httpClientHolder;
 
-    @Scheduled(fixedDelay = 15000, initialDelay = 15000)
+    @Autowired(required = false)
+    private TimerMsgConsumer timerMsgConsumer;
+
+    @Autowired(required = false)
+    private ErrorCodeCatalog errorCodeCatalog;
+
+    @Autowired(required = false)
+    private DimensionMetricsTracker dimensionMetricsTracker;
+
+    @Scheduled(fixedDelayString = "${send-msg-conf.alert-watchdog-interval-ms:15000}", initialDelay = 10000)
     @SuppressWarnings("unchecked")
     public void scanAndDispatchAlerts() {
         if (!sendMsgConf.isAlertWatchdogEnabled() || StringUtils.isBlank(sendMsgConf.getAgentWebhookUrl())) {
@@ -150,15 +160,48 @@ public class AlertWatchdogTask {
             // 6. CHECK_CHAIN_REJECT_SPIKE
             long denom = windowCheckRejectedTotal + windowReceivedTotal;
             if (windowCheckRejectedTotal >= 10 && denom > 0 && ((double) windowCheckRejectedTotal / denom) > 0.50) {
+                Map<String, Object> suspectDims = new LinkedHashMap<>();
+                Object byHandler = windowSnapshot.get("windowCheckRejectedByHandler");
+                if (byHandler instanceof Map) {
+                    String topHandler = null;
+                    long maxCnt = 0L;
+                    for (Map.Entry<?, ?> he : ((Map<?, ?>) byHandler).entrySet()) {
+                        long v = toLong(he.getValue());
+                        if (v > maxCnt) {
+                            maxCnt = v;
+                            topHandler = String.valueOf(he.getKey());
+                        }
+                    }
+                    if (topHandler != null) {
+                        suspectDims.put("handler", topHandler);
+                    }
+                }
+                suspectDims.put("topSources", windowSnapshot.get("topRejectedSources"));
                 pushAlert(
                         "CHECK_CHAIN_REJECT_SPIKE", "ACCESS", "ALL", "ALL",
                         "消息前置责任链校验拦截率突增",
                         String.format("近60s 前置校验拦截=%d，放行=%d，拦截占比=%.2f%%，拦截分布=%s",
                                 windowCheckRejectedTotal, windowReceivedTotal,
                                 (windowCheckRejectedTotal * 100.0 / denom),
-                                windowSnapshot.get("windowCheckRejectedByHandler")),
-                        windowSnapshot
+                                byHandler),
+                        windowSnapshot, suspectDims, null
                 );
+            }
+
+            // 7. TIMER_DELAY_SURGE（定时消息到点未发/扫描阻塞）
+            if (timerMsgConsumer != null) {
+                Map<String, Object> timerStats = timerMsgConsumer.getTimerDelayStats();
+                long dueCount = toLong(timerStats.get("duePendingCount"));
+                long maxDelaySec = toLong(timerStats.get("maxDelaySeconds"));
+                if (dueCount > 0 && maxDelaySec >= 10) {
+                    pushAlert(
+                            "TIMER_DELAY_SURGE", "SCHEDULE", "ALL", "ALL",
+                            "定时消息到点未发延迟超阈值",
+                            String.format("当前到点未发定时消息=%d条，最大延迟=%d秒，timerLeader=%s",
+                                    dueCount, maxDelaySec, timerStats.get("timerLeader")),
+                            timerStats, null, null
+                    );
+                }
             }
         } catch (Exception e) {
             log.warn("[AlertWatchdog] 巡检异常: {}", e.getMessage());
@@ -191,24 +234,48 @@ public class AlertWatchdogTask {
         }
     }
 
+    public void resetCooldowns() {
+        lastAlertSentMs.clear();
+    }
+
     private void pushAlert(String alertCode, String layer, String channel, String priority,
                            String title, String detail, Map<String, Object> metricsSnapshot) {
+        pushAlert(alertCode, layer, channel, priority, title, detail, metricsSnapshot, null, null);
+    }
+
+    private void pushAlert(String alertCode, String layer, String channel, String priority,
+                           String title, String detail, Map<String, Object> metricsSnapshot,
+                           Map<String, Object> suspectDimensions, List<String> sampleMsgIds) {
         String dedupKey = alertCode + ":" + channel + ":" + priority;
         long now = System.currentTimeMillis();
+        long cooldownMs = sendMsgConf.getAlertWatchdogCooldownMs() > 0
+                ? sendMsgConf.getAlertWatchdogCooldownMs() : LOCAL_COOLDOWN_MS;
         Long last = lastAlertSentMs.get(dedupKey);
-        if (last != null && (now - last) < LOCAL_COOLDOWN_MS) {
+        if (last != null && (now - last) < cooldownMs) {
             return;
         }
         lastAlertSentMs.put(dedupKey, now);
 
         Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("alertId", "alt_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16));
         payload.put("alertCode", alertCode);
         payload.put("layer", layer);
         payload.put("channel", channel);
         payload.put("priority", priority);
+        payload.put("windowSec", 60);
+        payload.put("occurredAt", java.time.Instant.ofEpochMilli(now).toString());
         payload.put("title", title);
         payload.put("detail", detail);
         payload.put("metricsSnapshot", metricsSnapshot);
+        if (suspectDimensions != null && !suspectDimensions.isEmpty()) {
+            payload.put("suspectDimensions", suspectDimensions);
+        }
+        if (sampleMsgIds != null && !sampleMsgIds.isEmpty()) {
+            payload.put("sampleMsgIds", sampleMsgIds);
+        }
+        if (errorCodeCatalog != null) {
+            payload.put("deployVersion", errorCodeCatalog.getDeployVersionInfo());
+        }
         payload.put("timestamp", now);
 
         try {

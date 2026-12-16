@@ -56,9 +56,44 @@ public class TimerMsgConsumer {
     private volatile long lastTryLockMs = 0L;
     private volatile long lastFallbackSweepMs = 0L;
     private volatile boolean currentLeader = false;
+    private volatile boolean faultPaused = false;
 
     public boolean isCurrentLeader() {
         return currentLeader;
+    }
+
+    public boolean isFaultPaused() {
+        return faultPaused;
+    }
+
+    public void setFaultPaused(boolean faultPaused) {
+        this.faultPaused = faultPaused;
+    }
+
+    /**
+     * 查询定时消息到点未发数量、最大延迟秒数与 Leader 选主状态（供 /msg/ops/timer/delay 与看门狗使用）。
+     */
+    public java.util.Map<String, Object> getTimerDelayStats() {
+        long nowMs = System.currentTimeMillis();
+        long dueCount = 0L;
+        long maxDelaySec = 0L;
+        try {
+            if (msgQueueTimerMapper != null) {
+                dueCount = msgQueueTimerMapper.countDuePendingTimers(MsgStatus.Pending.getStatus(), nowMs);
+                Long oldest = msgQueueTimerMapper.findOldestDuePendingTimestamp(MsgStatus.Pending.getStatus(), nowMs);
+                if (oldest != null && oldest < nowMs) {
+                    maxDelaySec = Math.max(0L, (nowMs - oldest) / 1000L);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("[TimerLeader] 查询定时延迟统计异常: {}", e.getMessage());
+        }
+        java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+        m.put("duePendingCount", dueCount);
+        m.put("maxDelaySeconds", maxDelaySec);
+        m.put("timerLeader", currentLeader && !faultPaused);
+        m.put("faultPaused", faultPaused);
+        return m;
     }
 
     @PostConstruct
@@ -100,6 +135,9 @@ public class TimerMsgConsumer {
      */
     void tick() {
         try {
+            if (faultPaused) {
+                return;
+            }
             if (!ensureLeader()) {
                 return;
             }

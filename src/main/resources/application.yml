@@ -130,3 +130,8 @@ send-msg-conf:
   # 智能告警诊断 Agent Webhook 推送配置
   agent-webhook-url: ${AGENT_WEBHOOK_URL:http://127.0.0.1:8085/api/alerts/webhook}
   alert-watchdog-enabled: ${ALERT_WATCHDOG_ENABLED:true}
+  alert-watchdog-interval-ms: ${ALERT_WATCHDOG_INTERVAL_MS:15000}
+  alert-watchdog-cooldown-ms: ${ALERT_WATCHDOG_COOLDOWN_MS:45000}
+  lark-provider-mode: ${LARK_PROVIDER_MODE:real}
+  feishu-backup-webhook-url: ${FEISHU_BACKUP_WEBHOOK_URL:}
+  feishu-backup-webhook-secret: ${FEISHU_BACKUP_WEBHOOK_SECRET:}

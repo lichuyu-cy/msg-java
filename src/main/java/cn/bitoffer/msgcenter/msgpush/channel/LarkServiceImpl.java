@@ -1,6 +1,7 @@
 package cn.bitoffer.msgcenter.msgpush.channel;
 
 import cn.bitoffer.msgcenter.common.conf.SendMsgConf;
+import cn.bitoffer.msgcenter.constant.Constants;
 import cn.bitoffer.msgcenter.exception.BusinessException;
 import cn.bitoffer.msgcenter.exception.ErrorCode;
 import cn.bitoffer.msgcenter.msgpush.MsgPushService;
@@ -12,6 +13,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.Mac;
@@ -26,17 +28,27 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /**
- * 飞书开放平台自定义机器人 v2 真实推送实现（支持官方 HMAC-SHA256 签名校验 + 共享 HTTP 连接池）
+ * 飞书开放平台自定义机器人 v2 推送实现（支持主备路由切换、官方 HMAC-SHA256 签名校验、共享 HTTP 连接池以及 mock 压测/回执演练模式）
  */
 @Service
 @Slf4j
 public class LarkServiceImpl implements MsgPushService {
 
     public static final String PROVIDER_FEISHU_WEBHOOK = "FEISHU_BOT_WEBHOOK";
+    public static final String PROVIDER_FEISHU_BACKUP = "FEISHU_BOT_BACKUP";
 
     private static final ObjectMapper RAW_MAPPER = new ObjectMapper();
+
+    private final ScheduledExecutorService receiptSimulatorExecutor = Executors.newScheduledThreadPool(2, r -> {
+        Thread t = new Thread(r, "lark-receipt-sim-");
+        t.setDaemon(true);
+        return t;
+    });
 
     @Autowired
     private SendMsgConf sendMsgConf;
@@ -47,24 +59,121 @@ public class LarkServiceImpl implements MsgPushService {
     @Autowired
     private ChannelFaultSimulator faultSimulator;
 
+    @Autowired(required = false)
+    private StringRedisTemplate stringRedisTemplate;
+
     @Override
     public void pushMsg(ChannelMsgBase msgBase) {
-        faultSimulator.maybeInjectFault(PROVIDER_FEISHU_WEBHOOK);
-
-        // 支持请求中指定自定义 Webhook URL（to 字段以 https:// 开头），否则默认走系统配置的飞书机器人 Webhook
-        String webhookUrl = (msgBase.getTo() != null && msgBase.getTo().startsWith("https://"))
-                ? msgBase.getTo()
-                : sendMsgConf.getFeishuWebhookUrl();
-        String secret = sendMsgConf.getFeishuWebhookSecret();
-
-        if (StringUtils.isBlank(webhookUrl)) {
-            throw new BusinessException(ErrorCode.PUSH_MSG_ERROR, "未配置飞书 Webhook URL，请检查 .env 配置");
+        boolean mockMode = "mock".equalsIgnoreCase(sendMsgConf.getLarkProviderMode());
+        if (mockMode) {
+            sendViaMockProviders(msgBase);
+            return;
         }
+        sendViaRealProviders(msgBase);
+    }
+
+    private boolean isBackupPreferred() {
+        if (stringRedisTemplate == null) {
+            return false;
+        }
+        try {
+            String preferred = stringRedisTemplate.opsForValue().get(Constants.REDIS_KEY_PREFERRED_ROUTE + "LARK");
+            return "BACKUP".equalsIgnoreCase(preferred);
+        } catch (Exception e) {
+            log.warn("[LarkRoute] 读取飞书主备路由偏好失败，回退默认 PRIMARY: {}", e.getMessage());
+            return false;
+        }
+    }
+
+    private void sendViaMockProviders(ChannelMsgBase msgBase) {
+        boolean backupFirst = isBackupPreferred();
+        String firstProvider = backupFirst ? PROVIDER_FEISHU_BACKUP : PROVIDER_FEISHU_WEBHOOK;
+        String fallbackProvider = backupFirst ? PROVIDER_FEISHU_WEBHOOK : PROVIDER_FEISHU_BACKUP;
+        String usedProvider;
+        try {
+            faultSimulator.maybeInjectFault(firstProvider);
+            usedProvider = firstProvider;
+        } catch (RuntimeException primaryEx) {
+            log.warn("[LarkFailover] 仿真飞书首选通道 {} 故障，自动切换容灾通道 {}: {}",
+                    firstProvider, fallbackProvider, primaryEx.getMessage());
+            faultSimulator.maybeInjectFault(fallbackProvider);
+            usedProvider = fallbackProvider;
+        }
+        msgBase.setExecutedProvider(usedProvider);
+        log.debug("[Lark:{}] 仿真飞书通道受理成功: to={}, msgId={}", usedProvider, msgBase.getTo(), msgBase.getMsgId());
+
+        if (StringUtils.isNotBlank(msgBase.getNotifyURL()) && StringUtils.isNotBlank(msgBase.getMsgId())) {
+            final String providerFinal = usedProvider;
+            receiptSimulatorExecutor.schedule(() -> fireSimulatedReceipt(msgBase.getMsgId(), providerFinal),
+                    500, TimeUnit.MILLISECONDS);
+        }
+    }
+
+    private void fireSimulatedReceipt(String msgId, String provider) {
+        try {
+            ChannelFaultSimulator.FaultRule rule = faultSimulator.getRule(provider);
+            if (rule != null && rule.isDropReceipt()) {
+                log.warn("[LarkReceiptSim] 命中 dropReceipt 静默故障演练，丢弃飞书回执: msgId={}, provider={}", msgId, provider);
+                return;
+            }
+            boolean forceUndelivered = rule != null && rule.isForceUndelivered();
+            String url = StringUtils.removeEnd(sendMsgConf.getSelfBaseUrl(), "/") + "/msg/receipt/lark";
+            Map<String, Object> receipt = new LinkedHashMap<>();
+            receipt.put("msgId", msgId);
+            receipt.put("delivered", !forceUndelivered);
+            receipt.put("provider", provider);
+            receipt.put("receiptCode", forceUndelivered ? "ERR_BOT_TOKEN_INVALID" : "DELIVRD");
+            receipt.put("receiptMessage", forceUndelivered ? "飞书机器人凭证失效或群拦截" : ("Feishu delivery confirmed by " + provider));
+            receipt.put("reportTimestamp", System.currentTimeMillis());
+
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .timeout(Duration.ofSeconds(3))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(RAW_MAPPER.writeValueAsString(receipt), StandardCharsets.UTF_8))
+                    .build();
+            httpClientHolder.getClient().sendAsync(req, HttpResponse.BodyHandlers.discarding());
+        } catch (Exception e) {
+            log.warn("[LarkReceiptSim] 模拟飞书回执推送异常 msgId={}", msgId, e);
+        }
+    }
+
+    private void sendViaRealProviders(ChannelMsgBase msgBase) {
+        boolean backupFirst = isBackupPreferred();
+        String primaryUrl = (msgBase.getTo() != null && msgBase.getTo().startsWith("https://"))
+                ? msgBase.getTo() : sendMsgConf.getFeishuWebhookUrl();
+        String primarySecret = sendMsgConf.getFeishuWebhookSecret();
+        String backupUrl = StringUtils.defaultIfBlank(sendMsgConf.getFeishuBackupWebhookUrl(), primaryUrl);
+        String backupSecret = StringUtils.defaultIfBlank(sendMsgConf.getFeishuBackupWebhookSecret(), primarySecret);
+
+        String firstProvider = backupFirst ? PROVIDER_FEISHU_BACKUP : PROVIDER_FEISHU_WEBHOOK;
+        String firstUrl = backupFirst ? backupUrl : primaryUrl;
+        String firstSecret = backupFirst ? backupSecret : primarySecret;
+        String secondProvider = backupFirst ? PROVIDER_FEISHU_WEBHOOK : PROVIDER_FEISHU_BACKUP;
+        String secondUrl = backupFirst ? primaryUrl : backupUrl;
+        String secondSecret = backupFirst ? primarySecret : backupSecret;
 
         String text = buildFormattedText(msgBase);
-        sendFeishuTextMessage(webhookUrl, secret, text);
-        msgBase.setExecutedProvider(PROVIDER_FEISHU_WEBHOOK);
-        log.info("[LarkChannel] 飞书真实推送成功: msgId={}, traceId={}", msgBase.getMsgId(), msgBase.getTraceId());
+        try {
+            faultSimulator.maybeInjectFault(firstProvider);
+            if (StringUtils.isBlank(firstUrl)) {
+                throw new BusinessException(ErrorCode.PUSH_MSG_ERROR, "未配置飞书 Webhook URL，请检查 .env 配置");
+            }
+            sendFeishuTextMessage(firstUrl, firstSecret, text);
+            msgBase.setExecutedProvider(firstProvider);
+            log.info("[LarkChannel] 飞书真实推送成功: provider={}, msgId={}, traceId={}",
+                    firstProvider, msgBase.getMsgId(), msgBase.getTraceId());
+        } catch (RuntimeException firstEx) {
+            if (StringUtils.isNotBlank(secondUrl) && !secondProvider.equals(firstProvider)) {
+                log.warn("[LarkFailover] 首选飞书通道 {} 异常，切换容灾通道 {}: {}",
+                        firstProvider, secondProvider, firstEx.getMessage());
+                faultSimulator.maybeInjectFault(secondProvider);
+                sendFeishuTextMessage(secondUrl, secondSecret, text);
+                msgBase.setExecutedProvider(secondProvider);
+                return;
+            }
+            throw firstEx;
+        }
     }
 
     /**

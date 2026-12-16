@@ -4,7 +4,9 @@ import cn.bitoffer.msgcenter.callback.UpstreamCallbackService;
 import cn.bitoffer.msgcenter.check.SendMsgCheckChain;
 import cn.bitoffer.msgcenter.check.SendMsgCheckContext;
 import cn.bitoffer.msgcenter.common.conf.SendMsgConf;
+import cn.bitoffer.msgcenter.enums.ChannelEnum;
 import cn.bitoffer.msgcenter.enums.MsgStatus;
+import cn.bitoffer.msgcenter.enums.PriorityEnum;
 import cn.bitoffer.msgcenter.exception.BusinessException;
 import cn.bitoffer.msgcenter.exception.ErrorCode;
 import cn.bitoffer.msgcenter.id.SnowflakeIdGenerator;
@@ -14,6 +16,8 @@ import cn.bitoffer.msgcenter.mapper.MsgRecordMapper;
 import cn.bitoffer.msgcenter.model.MsgRecordModel;
 import cn.bitoffer.msgcenter.model.TemplateModel;
 import cn.bitoffer.msgcenter.model.dto.SendMsgReq;
+import cn.bitoffer.msgcenter.observability.DimensionMetricsTracker;
+import cn.bitoffer.msgcenter.observability.MsgLifecycleRecorder;
 import cn.bitoffer.msgcenter.observability.MsgMetricsCollector;
 import cn.bitoffer.msgcenter.observability.TraceIdContext;
 import cn.bitoffer.msgcenter.service.SendMsgService;
@@ -57,6 +61,12 @@ public class SendMsgServiceImpl implements SendMsgService {
     private MsgMetricsCollector metricsCollector;
 
     @Autowired(required = false)
+    private DimensionMetricsTracker dimensionMetricsTracker;
+
+    @Autowired(required = false)
+    private MsgLifecycleRecorder lifecycleRecorder;
+
+    @Autowired(required = false)
     private UpstreamCallbackService upstreamCallbackService;
 
     @Override
@@ -78,11 +88,26 @@ public class SendMsgServiceImpl implements SendMsgService {
         if (metricsCollector != null) {
             metricsCollector.recordReceived(tp.getChannel(), context.isTimerMsg() ? "timer" : "instant");
         }
+        String chCode = ChannelEnum.fromChannel(tp.getChannel()) != null
+                ? ChannelEnum.fromChannel(tp.getChannel()).getCode() : "UNKNOWN";
+        String prioName = PriorityEnum.GetPriorityStr(sendMsgReq.getPriority()).toUpperCase();
+        if (dimensionMetricsTracker != null) {
+            dimensionMetricsTracker.recordReceived(tp.getSourceId(), tp.getTemplateId(), prioName, chCode);
+        }
+        if (lifecycleRecorder != null) {
+            lifecycleRecorder.record(msgId, MsgLifecycleRecorder.EVT_RECEIVED, "",
+                    "source=" + tp.getSourceId() + ", template=" + tp.getTemplateId() + ", channel=" + chCode);
+        }
 
         // 3. 定时消息：先持久化记录 + 定时表，再写 Redis ZSet 秒级桶
         if (context.isTimerMsg()) {
             msgRecordService.CreateMsgRecord(msgId, sendMsgReq, tp, MsgStatus.Pending);
-            return sendMsgManager.SendToTimer(sendMsgReq);
+            String res = sendMsgManager.SendToTimer(sendMsgReq);
+            if (lifecycleRecorder != null) {
+                lifecycleRecorder.record(msgId, MsgLifecycleRecorder.EVT_ENQUEUED_TIMER, "",
+                        "sendTimestamp=" + sendMsgReq.getSendTimestamp());
+            }
+            return res;
         }
 
         // 4. MySQL 降级队列模式
@@ -92,7 +117,11 @@ public class SendMsgServiceImpl implements SendMsgService {
         }
 
         // 5. Kafka 异步削峰主链路
-        return sendMsgManager.SendToMq(sendMsgReq);
+        String res = sendMsgManager.SendToMq(sendMsgReq);
+        if (lifecycleRecorder != null) {
+            lifecycleRecorder.record(msgId, MsgLifecycleRecorder.EVT_ENQUEUED_KAFKA, "", "priority=" + prioName);
+        }
+        return res;
     }
 
     @Override

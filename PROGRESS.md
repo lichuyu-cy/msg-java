@@ -24,3 +24,22 @@
 - **已知待处理安全点**：`application.yml` / `SendMsgConf.java` 中 `CALLBACK_SIGN_SECRET` 存在默认密钥值，将在 T5 收口为环境变量注入；运维写接口暂缺内部令牌鉴权，将在 T5 补齐。
 - **改动文件**：新增 `PROGRESS.md`
 - **未完成项**：无（进入 T1–T3 `agent-msg` 改造，随后进入 T4 跨仓库改造）
+
+## T4 后端可观测补齐：维度聚合、生命周期时间线、定时延迟与代码映射（2026-12-16）
+
+> 跨仓库任务，同步见 `agent-msg/PROGRESS.md` 的 T4 记录。
+
+- **改动文件**：
+  - 新增 `src/main/java/cn/bitoffer/msgcenter/observability/DimensionMetricsTracker.java`
+  - 新增 `src/main/java/cn/bitoffer/msgcenter/observability/MsgLifecycleRecorder.java`
+  - 新增 `src/main/java/cn/bitoffer/msgcenter/observability/ErrorCodeCatalog.java`
+  - 新增 `sql/migration_t4_lifecycle_audit.sql`；同步更新 `sql/msgcenter.sql`、`docker/mysql/init.sql`
+  - 修改 `src/main/java/cn/bitoffer/msgcenter/check/SendMsgCheckChain.java`、`check/handler/TemplateCheckHandler.java`
+  - 修改 `src/main/java/cn/bitoffer/msgcenter/service/impl/SendMsgServiceImpl.java`、`manager/DealMsgManagerImpl.java`、`retry/RetryAndDlqCoordinator.java`、`callback/DeliveryReceiptService.java`
+  - 修改 `src/main/java/cn/bitoffer/msgcenter/mapper/MsgQueueTimerMapper.java`、`src/main/resources/mapper/MsgQueueTimerMapper.xml`、`consumer/TimerMsgConsumer.java`
+  - 修改 `src/main/java/cn/bitoffer/msgcenter/msgpush/channel/LarkServiceImpl.java`、`common/conf/SendMsgConf.java`、`src/main/resources/application.yml`
+  - 修改 `src/main/java/cn/bitoffer/msgcenter/observability/AlertWatchdogTask.java`、`controller/OpsConsoleController.java`
+  - 新增 `src/test/java/cn/bitoffer/msgcenter/ObservabilityDimensionAndTimelineTest.java`
+- **设计理由**：补齐按 `source/template/priority/channel` 的滑动窗口聚合（带 200 键高基数折叠保护与 `truncated` 标注）、旁路容错的单条消息生命周期时间线 `t_msg_lifecycle_event`（写库失败绝不影响主链路）、定时消息延迟与 Leader 统计（新增 `TIMER_DELAY_SURGE` 看门狗规则）、结构化错误码与部署版本映射表，并为飞书渠道补齐主备路由（`FEISHU_BOT_WEBHOOK` / `FEISHU_BOT_BACKUP`）与 `mock` 仿真回执模式支撑全飞书评测。告警载荷向后兼容补齐 `alertId`、`occurredAt`、`suspectDimensions`、`deployVersion`。
+- **测试结果**：`mvn test` **24/24 通过**（原有 20 + 新增 4 项全绿）。
+- **未完成项**：无（进入跨仓库安全收口任务 T5）。

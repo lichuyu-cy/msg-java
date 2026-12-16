@@ -2,6 +2,7 @@ package cn.bitoffer.msgcenter.retry;
 
 import cn.bitoffer.msgcenter.callback.UpstreamCallbackService;
 import cn.bitoffer.msgcenter.common.conf.SendMsgConf;
+import cn.bitoffer.msgcenter.enums.ChannelEnum;
 import cn.bitoffer.msgcenter.enums.MsgStatus;
 import cn.bitoffer.msgcenter.enums.PriorityEnum;
 import cn.bitoffer.msgcenter.exception.BusinessException;
@@ -14,6 +15,9 @@ import cn.bitoffer.msgcenter.mapper.MsgRecordMapper;
 import cn.bitoffer.msgcenter.model.MsgRecordModel;
 import cn.bitoffer.msgcenter.model.dto.DeadLetterMsgDTO;
 import cn.bitoffer.msgcenter.model.dto.SendMsgReq;
+import cn.bitoffer.msgcenter.observability.DimensionMetricsTracker;
+import cn.bitoffer.msgcenter.observability.ErrorCodeCatalog;
+import cn.bitoffer.msgcenter.observability.MsgLifecycleRecorder;
 import cn.bitoffer.msgcenter.tools.MsgRecordService;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -50,6 +54,15 @@ public class RetryAndDlqCoordinator {
     @Autowired(required = false)
     private UpstreamCallbackService upstreamCallbackService;
 
+    @Autowired(required = false)
+    private MsgLifecycleRecorder lifecycleRecorder;
+
+    @Autowired(required = false)
+    private DimensionMetricsTracker dimensionMetricsTracker;
+
+    @Autowired(required = false)
+    private ErrorCodeCatalog errorCodeCatalog;
+
     public void handleConsumeFailure(SendMsgReq req, Throwable cause) {
         if (req == null || StringUtils.isBlank(req.getMsgID())) {
             log.error("[RetryCoordinator] 无法识别 msgId，丢弃脏消息", cause);
@@ -58,6 +71,20 @@ public class RetryAndDlqCoordinator {
         String msgId = req.getMsgID();
         MsgRecordModel record = msgRecordMapper.getMsgById(msgId);
         int currentRetryCount = record == null ? 0 : record.getRetryCount();
+        String structuredErr = errorCodeCatalog != null
+                ? errorCodeCatalog.classifyException(cause, "") : resolveErrorCode(cause);
+        String srcId = record != null ? StringUtils.defaultIfBlank(record.getSourceId(), "UNKNOWN") : "UNKNOWN";
+        String tplId = StringUtils.defaultIfBlank(req.getTemplateId(), record != null ? record.getTemplateId() : "UNKNOWN");
+        String chCode = (record != null && ChannelEnum.fromChannel(record.getChannel()) != null)
+                ? ChannelEnum.fromChannel(record.getChannel()).getCode() : "UNKNOWN";
+        String prioName = PriorityEnum.GetPriorityStr(req.getPriority()).toUpperCase();
+
+        if (dimensionMetricsTracker != null) {
+            dimensionMetricsTracker.recordFailed(srcId, tplId, prioName, chCode, structuredErr, -1L);
+        }
+        if (lifecycleRecorder != null) {
+            lifecycleRecorder.record(msgId, MsgLifecycleRecorder.EVT_SEND_FAILED, structuredErr, truncateReason(cause));
+        }
 
         // 1. 不可恢复业务异常，直接进死信队列
         if (cause instanceof NonRetryableMsgException) {
@@ -84,6 +111,10 @@ public class RetryAndDlqCoordinator {
 
         SendMsgReq retryReq = copyForRetry(req, nextTriggerMs);
         sendMsgManager.SendToTimer(retryReq);
+        if (lifecycleRecorder != null) {
+            lifecycleRecorder.record(msgId, MsgLifecycleRecorder.EVT_RETRY_SCHEDULED, structuredErr,
+                    "retry=" + nextRetryCount + "/" + maxRetry + ", delaySec=" + delaySec);
+        }
 
         String failureType = (cause instanceof ChannelCircuitBreakException) ? "Sentinel熔断/流控" : "三方调用异常";
         log.warn("[RetryCoordinator] {} 触发阶梯退避重试: msgId={}, retry={}/{}, delay={}s, nextTriggerMs={}",
@@ -101,11 +132,25 @@ public class RetryAndDlqCoordinator {
         dlq.setOriginalPriority(req.getPriority());
         dlq.setSendMsgReq(req);
         dlq.setRetryCount(retryCount);
-        dlq.setErrorCode(resolveErrorCode(cause));
+        String structuredErr = errorCodeCatalog != null
+                ? errorCodeCatalog.classifyException(cause, "") : resolveErrorCode(cause);
+        dlq.setErrorCode(structuredErr);
         dlq.setErrorReason(truncateReason(cause));
         dlq.setDeadLetterTimestamp(System.currentTimeMillis());
 
         sendMsgManager.SendToDlq(dlq);
+        if (dimensionMetricsTracker != null) {
+            String chCode = (record != null && ChannelEnum.fromChannel(record.getChannel()) != null)
+                    ? ChannelEnum.fromChannel(record.getChannel()).getCode() : "UNKNOWN";
+            dimensionMetricsTracker.recordDlq(
+                    dlq.getSourceId(),
+                    StringUtils.defaultIfBlank(req.getTemplateId(), "UNKNOWN"),
+                    PriorityEnum.GetPriorityStr(req.getPriority()).toUpperCase(),
+                    chCode, structuredErr);
+        }
+        if (lifecycleRecorder != null) {
+            lifecycleRecorder.record(msgId, MsgLifecycleRecorder.EVT_DLQ_MOVED, structuredErr, dlq.getErrorReason());
+        }
 
         if (StringUtils.isNotBlank(req.getBatchId()) && batchTaskMapper != null) {
             batchTaskMapper.incrementFail(req.getBatchId());
